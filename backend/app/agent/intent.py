@@ -10,6 +10,7 @@ YES = {"yes", "confirm", "haan", "yes please", "yes confirm", "confirm order"}
 NO = {"no", "no thanks", "stop", "never mind", "nevermind", "cancel"}
 NUMBERS = dict(zip("one two three four five six seven eight nine ten".split(), range(1, 11)))
 NUMBER = r"\d+|" + "|".join(NUMBERS)
+VENUE = re.compile(r"\bfrom ([a-z ]+\d+)\b")
 FOOD = re.compile(
     r"\b(?:biryani|dosa|paneer|prawn|crab|chicken|rice|noodle|thali|idli|curry|salad|"
     r"vada|paratha|masala|chikki|brownie|chaat|sambar|pizza|burger|fish|roll|kathi|"
@@ -103,6 +104,6 @@ def parse(text):
             raise Failure("QUANTITY", "How many servings do you want, from 1 to 100?")
     target = re.split(r"\b(?:with|for|to)\b", text, maxsplit=1)[-1] if swap else text
     target = re.sub(r"\b(?:no|without|avoid|allergic to)\s+\w+|\b\w+[ -]free\b", "", target)
-    names = [word.rstrip("s") for word in FOOD.findall(target)]
+    names = [word.rstrip("s") for word in FOOD.findall(VENUE.sub("", target))]
     return Intent(limits, quantity, edit, swap, names,
                   bool(re.search(r"\b(show|find|list|suggest|recommend|options|menu|browse|how much|what is)\b", text)))

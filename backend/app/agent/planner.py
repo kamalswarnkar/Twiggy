@@ -5,6 +5,7 @@ import re
 from pydantic import ValidationError
 
 from ..schemas import Filters
+from .intent import VENUE
 from .provider import Failure
 
 SYSTEM = (
@@ -17,10 +18,14 @@ SYSTEM = (
 )
 
 
-def options(result, old, cart):
+def options(result, old, cart, *, names=()):
     choices = []
     for place in result["restaurants"]:
         for item in place["matched_dishes"]:
+            # MCP search spans restaurant, cuisine and dish. A venue name
+            # alone cannot satisfy a dish request, even for a cheaper item.
+            if not all(re.search(rf"\b{re.escape(word)}s?\b", item["name"], re.I) for word in names):
+                continue
             if old and item["dish_id"] == old["dish_id"]:
                 continue
             if cart["items"] and (not old or len(cart["items"]) > 1):
@@ -49,7 +54,7 @@ def search_args(text, intent, proposed):
         grounded = [w for w in words if w in text.split() and w not in generic]
         if grounded and "cuisine" not in args:
             args["query"] = " ".join(grounded)
-    named_place = re.search(r"\bfrom ([a-z ]+\d+)\b", text)
+    named_place = VENUE.search(text)
     if named_place:
         args["query"] = named_place[1]
     return args
@@ -61,7 +66,7 @@ async def plan(tools, provider, messages, text, intent, cart, old, usage):
     search = "search_restaurants"
     call_id, suggested = await provider.choose(thread, tools.schema(search), usage)
     args = search_args(text, intent, suggested)
-    choices = options(await tools.call(search, **args), old, cart)
+    choices = options(await tools.call(search, **args), old, cart, names=intent.named)
     if not choices or intent.browse:
         return None, choices
     thread.extend([

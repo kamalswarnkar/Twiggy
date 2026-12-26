@@ -2,10 +2,10 @@
 
 India AI Open, Round 2 · Simulated food ordering in six Indian cities.
 
-**Phase 3** provides the Genie chat API, authenticated REST and Streamable
-HTTP MCP interfaces, a verified PostgreSQL catalogue and a React status page.
-Explore REST at [FastAPI docs](http://127.0.0.1:8000/docs). The ordering UI
-and scored intent evaluations are pending. See [TASKS.md](TASKS.md).
+**Phase 4** connects a responsive React ordering UI to Genie, authenticated
+REST, Streamable HTTP MCP and PostgreSQL. Explore REST at
+[FastAPI docs](http://127.0.0.1:8000/docs). Scored intent evaluations and
+public deployment are pending. See [TASKS.md](TASKS.md).
 
 ## Run locally
 
@@ -25,10 +25,52 @@ npm ci --prefix frontend
 npm run dev --prefix frontend
 ```
 
-Wait for Uvicorn startup before checking health. Open the printed Vite URL
-(normally http://localhost:5173). Vite proxies `/healthz` to the API.
-The page reports catalogue readiness only. Stop Vite with Ctrl+C and run
+Wait for Uvicorn startup before checking health. For live chat, set
+`LLM_API_KEY` or `OPENROUTER_API_KEY` in the ignored root `.env` and run
+`docker compose up -d api` again. Open the printed Vite URL
+(normally http://localhost:5173). Stop Vite with Ctrl+C and run
 `docker compose down` to stop the API and database while keeping data.
+
+## Phase 4 walkthrough · Web ordering
+
+From the project root with Node 24, run the stream decoder tests and try
+the production build locally.
+
+```sh
+npm test --prefix frontend
+npm run build --prefix frontend
+npm run preview --prefix frontend -- --host 127.0.0.1 --port 4173 --strictPort
+```
+
+Open [Twiggy Genie](http://127.0.0.1:4173). Vite dev and preview proxy
+`/api` and `/healthz` to `http://127.0.0.1:8000`. To change that origin, set
+`TWIGGY_API_ORIGIN` in the shell or `frontend/.env.local` and restart Vite.
+Static hosting will need equivalent same-origin routing with SSE buffering
+disabled. Keep provider credentials on the backend.
+
+1. Choose **Spicy & quick** and send. Create a test account in Bengaluru
+   with a sample address, Vegetarian diet and peanut exclusion. Review the
+   retained draft and send again. Use sample data throughout this simulation.
+2. Expand **tool calls** to inspect actual MCP names and results by status.
+   The browser reads authenticated POST events as they arrive. A complete
+   reply can arrive in one text event. The UI never simulates typing.
+3. Change a quantity in the cart. A successful edit replaces the cart
+   with the server response and removes the old approval. Select **Preview
+   order** to review the new total and ETA. A rejected edit leaves the
+   previous cart intact. Use **Reload data** to resync after an error.
+4. **Confirm order** sends a new turn tied to that preview. Above ₹2,000,
+   **Approve amount** must happen first. The browser gets a turn reference
+   and the backend keeps the checkout secret. No automatic retry occurs
+   after a lost response. Check the cart and orders before resending.
+5. Open **Orders** to track the 60-second simulation. The UI polls every
+   2.5 seconds while active or open. Cancellation requires a second click
+   and is available only during placement and acceptance. The server checks
+   eligibility again. Catalogue ETA is independent of this accelerated clock.
+
+The browser keeps the bearer token in tab-scoped session storage. Sign out
+via **Profile** to clear it. On reload the app restores saved preferences,
+recent chat text, cart and orders. Tool traces and approval buttons are
+live-session controls. Request another preview after a reload.
 
 ## Backend development and checks
 

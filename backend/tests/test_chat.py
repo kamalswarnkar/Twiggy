@@ -102,6 +102,16 @@ async def test_budget_high_value_and_explicit_cap(chat):
     assert (await a.get("/api/cart")).json()["total"] == 343
 
 
+async def test_dish_name_cannot_match_only_the_restaurant(chat):
+    assert parse("order paneer from Dosa Junction 7").named == ["paneer"]
+    client, _ = chat
+    results = await send(client, "show me dosas")
+    choices = values(results, "options")[0]["items"]
+    assert choices and all("dosa" in dish["name"].lower() for dish in choices)
+    preview = values(await send(client, "order a dosa"), "preview_ready")[0]
+    assert "dosa" in preview["items"][0]["name"].lower()
+
+
 async def test_failures_do_not_mutate(chat):
     a, model = chat
     model.fail = True

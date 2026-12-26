@@ -39,11 +39,11 @@ Suggested commit: `feat: expose secure streamable HTTP MCP commerce tools`.
 Suggested commit: `feat: add multi-turn Genie agent with confirmation gates`.
 
 ## Phase 4 — frontend & integration, 8–10h
-- [ ] Auth forms and profile diet/allergens/address/budget.
-- [ ] Responsive chat, streamed messages, collapsible tool traces, example prompts, error/retry state; disable duplicate send while request running.
-- [ ] Live cart with names, quantities, actual totals, ETA, constraints; preview and explicit confirm button; extra high-value approval state; cart edit resets preview.
-- [ ] Order timeline and cancellation UI (only eligible); poll or SSE updates. Test mobile and desktop.
-- [ ] Build production frontend and test against deployed or local backend using configured URL.
+- [x] Auth forms and profile diet/allergens/address/budget.
+- [x] Responsive chat, streamed messages, collapsible tool traces, example prompts, error/retry state and duplicate-send protection.
+- [x] Live cart with names, quantities, actual totals, ETA, constraints, preview and explicit confirm button. Separate high-value approval. Cart edits reset preview.
+- [x] Order timeline, eligible cancellation and polling. Tested on mobile and desktop layouts.
+- [x] Build production frontend and test against deployed or local backend using configured URL.
 **Gate:** end-to-end UI flow with real auth, LLM, MCP and DB; no mock cart or fake tool call animation.
 Suggested commit: `feat: build Genie chat, live cart and tracking interface`.
 
@@ -116,8 +116,37 @@ Suggested commit: `docs: document deployment, MCP client usage and measured eval
 | 0 | Local gate passed | From backend: `python -m app.dataset`, `python -m app.seed`, `python -m pytest -q` (4 passed), `python -m scripts.check_provider` (single synthetic tool call). Docker Compose boot, GET /healthz 200 directly and via Vite, pip check and npm build passed. | Check official unlock timing. No public deployment or live agent eval. |
 | 1 | REST gate passed, pushed to dev | 18 tests and local HTTP smoke passed. Commit 3969375 verified on origin/dev. | REST regressions included in Phase 2. |
 | 2 | MCP gate passed, pushed to dev | `python -m scripts.check_mcp`, six SDK tests and 24 total tests passed. Commit 428bd91 verified on origin/dev. | External HTTPS verification pending deployment. |
-| 3 | Local chat gate passed | From backend: `python -m scripts.check_chat` twice with live provider, `python -m pytest -q --tb=short` (33 passed in 65.44s). | Local only. Model choices vary. No scored evaluation yet. |
-| 4–8 | Pending | React status page only | Next is authenticated chat UI and integration. |
+| 3 | Local chat gate passed, pushed to dev | From backend: `python -m scripts.check_chat` twice with live provider, `python -m pytest -q --tb=short` (33 passed in 65.44s). Commit 8be9d40 verified on origin/dev. | Local only. Model choices vary. |
+| 4 | Local UI gate passed, uncommitted | Production build and browser walkthrough, 3 frontend tests and 34 backend tests passed. | Vite warns about two lucide-react module directives. Public deployment pending. |
+| 5–8 | Pending | No scored agent evaluations yet | Next is Phase 5 evaluation and security testing. |
+
+### Phase 4 evidence
+
+- `npm test --prefix frontend` passed 3 decoder and transport tests using
+  controlled response bytes. These cover fragmented UTF-8 and CRLF,
+  interrupted approval without auto-replay, and 401 handling.
+  `npm run build --prefix frontend` passed TypeScript and Vite. From
+  backend, `python -m pytest -q --tb=short` passed 34 in 71.36s.
+- Manual browser checks used the production build at 127.0.0.1:4173,
+  local Docker API on port 8000, PostgreSQL, real OpenRouter
+  nvidia/nemotron-3.5-lightning:free and authenticated MCP. Tested
+  signup, draft retention, profile changes, reload, sign-out and login.
+  Expanded the streamed trace for view_cart, search_restaurants,
+  add_to_cart and preview_order. Send was disabled during the turn.
+- The spicy vegetarian prompt returned Pani Puri at INR 92, ETA 22 min.
+  Changing quantity removed approval. Four servings exceeded the INR 300
+  cap and left three at INR 276. Reloaded data, previewed and confirmed
+  on a 390 px viewport. Two-step cancellation reached CANCELLED.
+- After the dish fix, a live dosa request returned Masala Dosa at INR 272.
+  With a saved INR 5,000 budget, “Make it 10” required amount approval.
+  Checked history after that approval. Only the earlier cancelled order
+  existed. Final confirmation created one INR 2,720 order and emptied
+  the cart. Cancellation disappeared by PREPARING. Observed OUT_FOR_DELIVERY
+  and DELIVERED via polling. A later browse request gave three dosa options
+  and selecting the first previewed Mysore Masala Dosa.
+- Checked desktop and mobile browser viewports, including an active order
+  at 320, 375 and 390 px. No physical-device or public-host checks.
+  These were interactive smoke checks, separate from scored evaluation.
 
 ### Phase 3 evidence
 
@@ -196,3 +225,6 @@ eggetarian tests. These counts describe inputs only.
 | Phase 1 authenticated REST | First run 5 failed, 4 passed | Profile validation received the entire user row, including private columns | Project only the public Profile fields in SQL. Keep extra fields forbidden. | Expanded suite passed 15 tests, then 18 with additional regression cases. |
 | Phase 3 follow-up | No options event after requesting unavailable pizza | A no-result reply stopped without a follow-up choice | Carry earlier exclusions, search again without the dish name and require consent before substituting | Targeted regression passed, full suite 33 passed |
 | Phase 3 price parsing | Direct parser missed Rs. 300 while extracting 20 minutes | Text normalization happened only in the caller | Normalize inside the parser and handle repeated exclusions | Both targeted cases passed, full suite 33 passed |
+| Phase 4 build | TS2698 and TS2367 | Unknown body used in object spread and invalid boolean comparison | Use explicit undefined check and narrow constraint values | TypeScript and production build passed |
+| Phase 4 live ordering | “Order a dosa” previewed Rasmalai. Reproduced with a failing chat test. | Search included restaurant name matches before price ranking | Filter recognized dish words against the dish name before shortlisting, keeping venue and fallback handling separate | Regression passed and live rerun returned Masala Dosa |
+| Phase 4 narrow screen | Active order clipped the profile button | Status dot took extra space in the header | Position the dot inside Orders and tighten small-screen spacing | Active order fit at 320, 375 and 390 px |

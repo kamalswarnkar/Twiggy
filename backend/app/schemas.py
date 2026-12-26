@@ -130,6 +130,7 @@ class Constraints(Input):
 
 
 class Filters(Input):
+    lower_spice: bool = False
     query: str | None = Field(default=None, max_length=100)
     cuisine: str | None = Field(default=None, max_length=80)
     diet: Diet | None = None
@@ -145,20 +146,28 @@ class Filters(Input):
     offset: int = Field(default=0, ge=0)
 
 
-class Add(Input):
-    dish_id: DishID
-    quantity: Quantity = 1
+class EditLimits(Input):
+    expected_version: int | None = Field(default=None, ge=0, strict=True)
     max_total: Money | None = None
     max_eta_minutes: Annotated[int, Field(strict=True, gt=0, le=1440)] | None = None
     allergens: list[Allergen] = Field(default_factory=list)
     diet: Diet | None = None
+    min_spice_level: Spice | None = None
+    max_spice_level: Spice | None = None
+    cuisine: str | None = Field(default=None, min_length=1, max_length=80)
 
 
-class Update(Input):
+class Add(EditLimits):
+    dish_id: DishID
+    quantity: Quantity = 1
+
+
+class Update(EditLimits):
     quantity: int = Field(strict=True, ge=0, le=100)
 
 
-class Swap(Input):
+class Swap(EditLimits):
+    lower_spice: bool = False
     old_dish_id: DishID
     new_dish_id: DishID
     quantity: Quantity | None = None

@@ -1,42 +1,18 @@
 """Full Streamable HTTP integration on a loopback socket and disposable PostgreSQL schema."""
 import asyncio
 import json
-import socket
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
 import jwt
 import pytest
-import uvicorn
 
 from app import main
-from app.seed import seed
 from app.tables import confirmations
 from scripts.check_mcp import PROFILE, REQUIRED, call, connect, eval_token
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture
-async def url(database):
-    seed(database)
-    config = uvicorn.Config(main.app, log_config=None, access_log=False, ws="none")
-    server = uvicorn.Server(config)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        task = asyncio.create_task(server.serve(sockets=[sock]))
-        try:
-            async with asyncio.timeout(15):
-                while not server.started:
-                    if task.done():
-                        await task
-                        pytest.fail("Uvicorn failed to start")
-                    await asyncio.sleep(0.01)
-            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
-        finally:
-            server.should_exit = True
-            await task
 
 
 async def denied(session, name, code, **arguments):

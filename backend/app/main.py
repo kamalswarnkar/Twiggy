@@ -11,6 +11,8 @@ from .api import Throttle, router
 from .config import Settings
 from .errors import Problem
 from .mcp_server import MCPTransport, make_manager
+from .agent.provider import OpenRouter
+from .chat import router as chat_router
 
 
 @asynccontextmanager
@@ -22,6 +24,8 @@ async def lifespan(app: FastAPI):
     app.state.eval_enabled = settings.eval_endpoint_enabled
     app.state.throttle = Throttle()
     app.state.mcp = make_manager(settings)
+    app.state.mcp_url = settings.mcp_base_url
+    app.state.provider = OpenRouter(settings)
     app.state.engine = make_engine()
     try:
         async with app.state.mcp.run():
@@ -32,6 +36,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.include_router(router)
+app.include_router(chat_router)
 app.add_route("/mcp", MCPTransport(), methods=["POST", "GET", "DELETE"])
 
 

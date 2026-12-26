@@ -143,24 +143,39 @@ class Commerce:
         cart.version = self.version
         return cart
 
-    def add(self, item):
+    def tighten(self, item):
         # Inline restrictions can only tighten the current order. They persist
         # together with the item after the projected cart passes every check.
         limits = self.constraints
-        for field in ("max_total", "max_eta_minutes"):
+        if item.expected_version is not None and item.expected_version != self.version:
+            raise Problem("CART_CHANGED", "Cart changed. Review it before editing")
+        for field in ("max_total", "max_eta_minutes", "max_spice_level"):
             proposed = getattr(item, field)
             current = getattr(limits, field)
             if proposed is not None and (current is None or proposed < current):
                 setattr(limits, field, proposed)
+        if item.min_spice_level is not None:
+            limits.min_spice_level = max(limits.min_spice_level or 0, item.min_spice_level)
+        if item.cuisine:
+            if limits.cuisine and limits.cuisine.casefold() != item.cuisine.casefold():
+                raise Problem("CUISINE_CONFLICT", "Change the active cuisine first")
+            limits.cuisine = item.cuisine
+        if (limits.min_spice_level or 0) > (5 if limits.max_spice_level is None else limits.max_spice_level):
+            raise Problem("SPICE_CONFLICT", "Incompatible spice limits")
         limits.allergens = sorted(set(limits.allergens).union(item.allergens))
         diets = ("jain", "veg", "eggetarian", "nonveg")
         if item.diet and (not limits.diet or diets.index(item.diet) < diets.index(limits.diet)):
             limits.diet = item.diet
+
+    def add(self, item):
+        self.tighten(item)
         quantities = self.quantities()
         quantities[item.dish_id] = quantities.get(item.dish_id, 0) + item.quantity
         return self._save(quantities)
 
-    def update(self, dish_id, quantity):
+    def update(self, dish_id, quantity, limits=None):
+        if limits:
+            self.tighten(limits)
         quantities = self.quantities()
         if dish_id not in quantities:
             raise missing()
@@ -174,6 +189,13 @@ class Commerce:
         quantities = self.quantities()
         if swap.old_dish_id not in quantities:
             raise missing()
+        if swap.lower_spice:
+            current = self.snapshot(quantities)
+            previous_spice = next(i.spice_level for i in current.items if i.dish_id == swap.old_dish_id)
+            if swap.max_spice_level is None or swap.max_spice_level >= previous_spice:
+                raise Problem("SPICE_CONFLICT", "Specify a lower spice ceiling")
+            self.constraints.min_spice_level = None
+        self.tighten(swap)
         previous = quantities.pop(swap.old_dish_id)
         quantities[swap.new_dish_id] = quantities.get(swap.new_dish_id, 0) + (swap.quantity or previous)
         return self._save(quantities)

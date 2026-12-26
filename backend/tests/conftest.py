@@ -1,7 +1,10 @@
+import asyncio
+import socket
 from uuid import uuid4
 
 import httpx
 import pytest
+import uvicorn
 from sqlalchemy import URL, create_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -47,3 +50,25 @@ async def api(database):
         transport=httpx.ASGITransport(app=main.app), base_url="http://test/api/"
     ) as client:
         yield client
+
+
+@pytest.fixture
+async def url(database, monkeypatch):
+    seed(database)
+    config = uvicorn.Config(main.app, log_config=None, access_log=False, ws="none")
+    server = uvicorn.Server(config)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("MCP_BASE_URL", f"http://127.0.0.1:{sock.getsockname()[1]}/mcp")
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with asyncio.timeout(15):
+                while not server.started:
+                    if task.done():
+                        await task
+                        pytest.fail("Uvicorn failed to start")
+                    await asyncio.sleep(0.01)
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+        finally:
+            server.should_exit = True
+            await task

@@ -2,10 +2,10 @@
 
 India AI Open, Round 2 · Simulated food ordering in six Indian cities.
 
-**Phase 2** provides authenticated REST and Streamable HTTP MCP interfaces,
-a verified PostgreSQL catalogue and a React status page. Explore REST at
-[FastAPI docs](http://127.0.0.1:8000/docs). Genie chat, ordering UI and
-agent evaluations are pending. See [TASKS.md](TASKS.md).
+**Phase 3** provides the Genie chat API, authenticated REST and Streamable
+HTTP MCP interfaces, a verified PostgreSQL catalogue and a React status page.
+Explore REST at [FastAPI docs](http://127.0.0.1:8000/docs). The ordering UI
+and scored intent evaluations are pending. See [TASKS.md](TASKS.md).
 
 ## Run locally
 
@@ -76,6 +76,83 @@ URL and `PORT` at runtime. Compose deliberately uses its own local database.
   and checks one tool call. Free routes can rate-limit. No LLM key is
   needed to start the foundation. Never place keys in frontend variables.
 
+## Phase 3 walkthrough · Genie
+
+Set `LLM_API_KEY` or `OPENROUTER_API_KEY` on the server before starting
+Compose. Use an ignored root `.env` or an environment variable. The tested
+configuration uses `LLM_PROVIDER=openrouter` and
+`LLM_MODEL=nvidia/nemotron-3.5-lightning:free`. Keep `MCP_BASE_URL` at
+`http://127.0.0.1:8000/mcp` for Compose. It is a trusted server setting
+that receives the user's bearer. Never point it at a third-party endpoint.
+Rebuild with `docker compose up -d --build` after updating these settings.
+
+From `backend/` with the Python environment activated, run
+
+```sh
+python -m scripts.check_chat
+python -m pytest -q tests/test_chat.py
+```
+
+The first command sends synthetic prompts to the configured live model,
+creates two isolated evaluator identities, checks ambiguity and ordering,
+then confirms and cancels one simulated order. Model choices can vary. The
+pytest suite instead injects a deterministic provider for repeatable tests
+and runs the real HTTP, MCP and PostgreSQL paths. Neither is the Phase 5
+intent benchmark.
+
+### Chat protocol
+
+Use the same bearer as REST. Send `POST /api/chat` with JSON such as
+`{"message":"Order a spicy vegetarian dish under ₹300 within 30 minutes, no peanuts"}`.
+Use fetch streaming for this authenticated POST. The server streams SSE
+events with one JSON data object per event. Check for `error` even on HTTP
+200 and wait for `done` before submitting another turn.
+
+| Event | What the client receives |
+|---|---|
+| tool_start, tool_end | Tool name and completion success, without raw arguments |
+| options, cart_updated | Eligible alternatives or current cart changes |
+| preview_ready | Items, total, ETA, expiry and approval requirements |
+| order_placed, status_update | Confirmed order or current status |
+| text_delta | A complete response assembled from verified data |
+| error, done | Safe error code/message or completion metadata including turn_id, stage, tool count and available model usage |
+
+Use `{"message":"yes","reply_to":"<turn_id from done>"}` for approval
+buttons. A standalone typed yes applies to the current pending question.
+An alternative approval only changes the cart. A budget approval only
+authorizes the displayed increase and retries the proposed edit. Above
+₹2,000 the next approval permits a new preview, then a separate final approval
+places it. A cancellation also needs its own later confirmation. A refused
+edit consumes the chat approval opportunity. Ask for a new preview before
+placing the unchanged cart. Never blindly repeat writes after a disconnect.
+
+One thread per user keeps the latest 20 messages in PostgreSQL. Authenticated
+`GET /api/chat` returns that user's messages. Pending state is encrypted
+separately for up to five minutes. A short database lease rejects overlapping
+turns without holding connections during provider requests. The model sees up
+to four recent messages, the new request and a shortlist of public dish data.
+Do not enter credentials or private details in chat.
+
+### How the agent decides
+
+The controller discovers the tools over MCP with the user's credentials.
+For shopping it requests a search call from the model, checks the proposed
+query against the user's words and sends actual eligible options back using
+the original tool-call ID. The model can only choose a shortlisted dish.
+The controller applies validated quantity and limits, then requests a
+preview. Only the controller can perform checkout, budget or cancellation
+approvals. The model has no SQL interface. Each turn allows up to eight MCP
+calls, two provider decisions and 95 seconds. Tool activity streams live.
+The provider streams function arguments internally. User-facing text comes
+from the verified results in one event.
+
+The English parser handles common dish names, whole-rupee caps, minute limits,
+diet, exclusions and quantities. Spicy means level 3 or higher. Ambiguous
+edits require clarification. Use explicit phrases such as “make it two”,
+“swap it for something less spicy”, “preview”, “track my order” and
+“cancel my order”. Complex phrasing and multiple-item references remain
+limited. Free model availability and choices can change.
+
 ## Phase 2 walkthrough · real MCP client
 
 Start Compose and install the backend dependencies as above. From `backend/`
@@ -140,6 +217,13 @@ on add can only tighten existing limits and persist with the item. Use
 `set_order_constraints` for explicit changes. The checkout approval sequence
 and safety rules below apply to both interfaces. A preview ID alone cannot
 prove that an external human approved the order.
+
+Phase 3 adds optional `expected_version` checks to cart item edits and MCP
+constraint updates. Item edits accept limits for diet, allergens, total, ETA,
+spice and cuisine. For an explicit milder swap, search with `lower_spice=true`
+and a lower `max_spice_level`. Use the same flags on replacement. The server
+checks the new ceiling against the original dish before changing the spice
+floor. Other restrictions remain in force.
 
 ## Phase 1 walkthrough
 
@@ -215,4 +299,4 @@ $preview | Select-Object items,total,eta_minutes,requires_extra_approval,expires
   DELIVERED at 8, 18, 35 and 60 seconds respectively.
   `POST /api/orders/{order_id}/cancel` accepts only the first two stages.
 
-No public deployment or agent evaluation results are available yet.
+Public HTTPS verification and scored agent evaluation results are pending.

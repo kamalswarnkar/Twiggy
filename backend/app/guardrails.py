@@ -56,4 +56,8 @@ def validate_total(profile, constraints, total):
     if constraints.max_total is not None:
         cap = min(cap, constraints.max_total)
     if total > cap:
-        raise Problem("BUDGET_EXCEEDED", f"Total INR {total} exceeds the INR {cap} limit")
+        raise Problem(
+            "BUDGET_EXCEEDED", f"Total INR {total} exceeds the INR {cap} limit",
+            details={"total": total, "cap": cap,
+                     "hard_limit": constraints.max_total is not None and total > constraints.max_total},
+        )

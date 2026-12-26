@@ -55,6 +55,10 @@ def rank(dish):
 
 def search(session, filters: Filters, place_id=None):
     groups = {}
+    limits = session.constraints
+    if filters.lower_spice and filters.max_spice_level is not None:
+        # Explore a requested milder swap without editing the current order.
+        limits = limits.model_copy(update={"min_spice_level": None})
     if place_id:
         row = session.conn.execute(
             select(*PUBLIC).where(R.id == place_id, R.city == session.profile.city)
@@ -64,7 +68,7 @@ def search(session, filters: Filters, place_id=None):
         place = Restaurant.model_validate(row)
     for row, dish in load_dishes(session.conn, session.profile, place_id=place_id, filters=filters):
         try:
-            validate_dish(session.profile, row, dish, session.constraints, filters)
+            validate_dish(session.profile, row, dish, limits, filters)
             validate_total(session.profile, session.constraints, dish.price)
         except Problem:
             continue

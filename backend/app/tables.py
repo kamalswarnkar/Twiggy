@@ -71,6 +71,16 @@ orders = Table(
     Column("cancelled_at", timestamp),
 )
 
+conversations = Table(
+    "conversations", metadata,
+    Column("user_id", ForeignKey("users.id"), primary_key=True),
+    Column("messages", JSONB, nullable=False, default=list),
+    Column("pending", Text),  # encrypted, never returned by history
+    Column("order_id", ForeignKey("orders.id")),
+    Column("turn_id", Uuid),
+    Column("busy_until", timestamp),
+)
+
 order_items = Table(
     "order_items", metadata,
     Column("order_id", ForeignKey("orders.id"), primary_key=True),

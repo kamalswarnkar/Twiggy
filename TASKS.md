@@ -29,12 +29,12 @@ Suggested commit: `feat: implement authenticated commerce and transactional chec
 Suggested commit: `feat: expose secure streamable HTTP MCP commerce tools`.
 
 ## Phase 3 — real agent, 5–8h
-- [ ] MCP client in Genie; discover tools, provider adapter, loop with tool call IDs/results, bounded calls, timeout & sane error handling.
-- [ ] Structured per-user conversation state, persistent constraints; profile always enforced. One clarifying question for insufficient info; explicit budget negotiation.
-- [ ] Multi-turn add/update/swap, safe alternatives when no match, exact ID use; no hallucinated menu or price.
-- [ ] Preview shows accurate summary/total/ETA, waits for later user yes; high-value ack separately; no direct model-driven checkout. Cart edits reset confirm.
-- [ ] SSE events for text/tool lifecycle/cart/preview/errors/done; redact secrets and raw confirmation tokens. Use actual MCP output; don't fabricate trace.
-- [ ] Live smoke with available LLM and real MCP; confirm multi-turn state and user isolation.
+- [x] Real SDK discovery and calls, OpenRouter adapter, bounded search/selection loop with tool call ID and returned options, timeouts and sanitized errors.
+- [x] Owner-scoped PostgreSQL chat state, active order limits, focused clarification and separate budget negotiation.
+- [x] Multi-turn add/update/swap, explicit alternative selection and validation of shortlisted original IDs. Summaries use actual MCP prices.
+- [x] Preview, later approval, separate high-value acknowledgement, no model access to checkout, edit invalidation.
+- [x] SSE text, tool lifecycle, options, cart, preview, order, status, error and done events. No raw confirmation tokens in traces.
+- [x] Live free OpenRouter model with real MCP in Docker. Verified multi-turn updates and two-user isolation.
 **Gate:** demo conversation: safe spicy veg no peanut under ₹300 and ETA ≤30 if matching food exists -> preview; “make it two” adjusts or refuses with reason; later explicit yes orders once. “Something nice” and empty-cart “make it two” ask one question.
 Suggested commit: `feat: add multi-turn Genie agent with confirmation gates`.
 
@@ -115,8 +115,28 @@ Suggested commit: `docs: document deployment, MCP client usage and measured eval
 |---|---|---|---|
 | 0 | Local gate passed | From backend: `python -m app.dataset`, `python -m app.seed`, `python -m pytest -q` (4 passed), `python -m scripts.check_provider` (single synthetic tool call). Docker Compose boot, GET /healthz 200 directly and via Vite, pip check and npm build passed. | Check official unlock timing. No public deployment or live agent eval. |
 | 1 | REST gate passed, pushed to dev | 18 tests and local HTTP smoke passed. Commit 3969375 verified on origin/dev. | REST regressions included in Phase 2. |
-| 2 | Local MCP gate passed | From backend: `python -m scripts.check_mcp`, `python -m pytest -q --tb=short tests/test_mcp.py -x` (6 passed), `python -m pytest -q --tb=short` (24 passed). | Local changes only. External HTTPS verification pending deployment. |
-| 3–8 | Pending | No agent evaluation claims | Next is Genie using this same MCP interface. |
+| 2 | MCP gate passed, pushed to dev | `python -m scripts.check_mcp`, six SDK tests and 24 total tests passed. Commit 428bd91 verified on origin/dev. | External HTTPS verification pending deployment. |
+| 3 | Local chat gate passed | From backend: `python -m scripts.check_chat` twice with live provider, `python -m pytest -q --tb=short` (33 passed in 65.44s). | Local only. Model choices vary. No scored evaluation yet. |
+| 4–8 | Pending | React status page only | Next is authenticated chat UI and integration. |
+
+### Phase 3 evidence
+
+- Docker, real OpenRouter nvidia/nemotron-3.5-lightning:free and official
+  MCP client over local HTTP. Spicy vegetarian, no peanuts, INR 300 cap and
+  30 minutes. First run selected D2707 at INR 92, ETA 22, doubled to INR 184.
+  Second run selected D2114 at INR 272, ETA 20. Doubling was rejected and
+  the script requested a fresh preview of the unchanged cart.
+- Both runs checked no order before final approval, exactly one placement
+  after approval, replay rejection, separate cancellation confirmation,
+  ambiguity prompts and isolation from another evaluator account.
+- Separate live swap started with D0001 and a level 4 minimum. The explicit
+  milder request selected D2721 at level 2 via replace_cart_item and returned
+  a new preview without placement.
+- Automated tests use a provider double for repeatable failures and model
+  responses, with real Uvicorn, MCP and isolated PostgreSQL for chat flows.
+  They cover overlap, stale reply IDs, profile changes, wrong dish IDs,
+  budget and high-value steps, alternative consent and rejection of model
+  checkout calls. Live smoke runs are separate from the Phase 5 benchmark.
 
 ### Phase 2 evidence
 
@@ -174,3 +194,5 @@ eggetarian tests. These counts describe inputs only.
 | Phase 0 database boot | Docker engine unavailable, then sandbox connection timed out | Desktop was stopped and sandbox DB access failed | Started Docker Desktop and reran with local connection access | Seed and PostgreSQL tests passed |
 | Phase 0 HTTP tests | Passing tests emitted a Starlette TestClient deprecation warning | Deprecated httpx integration | Used HTTPX ASGITransport and explicit lifespan | 4 passed without warnings |
 | Phase 1 authenticated REST | First run 5 failed, 4 passed | Profile validation received the entire user row, including private columns | Project only the public Profile fields in SQL. Keep extra fields forbidden. | Expanded suite passed 15 tests, then 18 with additional regression cases. |
+| Phase 3 follow-up | No options event after requesting unavailable pizza | A no-result reply stopped without a follow-up choice | Carry earlier exclusions, search again without the dish name and require consent before substituting | Targeted regression passed, full suite 33 passed |
+| Phase 3 price parsing | Direct parser missed Rs. 300 while extracting 20 minutes | Text normalization happened only in the caller | Normalize inside the parser and handle repeated exclusions | Both targeted cases passed, full suite 33 passed |

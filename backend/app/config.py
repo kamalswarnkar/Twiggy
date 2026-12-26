@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     mcp_allowed_hosts: str = "127.0.0.1:*,localhost:*,[::1]:*,localhost,127.0.0.1"
     mcp_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     llm_provider: str = "openrouter"
+    mcp_base_url: str = "http://127.0.0.1:8000/mcp"
     llm_model: str = "nvidia/nemotron-3.5-lightning:free"
     llm_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None

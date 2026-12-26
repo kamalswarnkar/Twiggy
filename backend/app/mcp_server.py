@@ -39,6 +39,17 @@ class OrderInput(Input):
     order_id: UUID
 
 
+class ConstraintInput(Constraints):
+    expected_version: int | None = Field(default=None, ge=0)
+
+
+def patch_constraints(session, args):
+    if args.expected_version is not None and args.expected_version != session.version:
+        raise Problem("CART_CHANGED", "Review your updated cart before changing limits")
+    patch = args.model_dump(exclude_unset=True, exclude={"expected_version"})
+    return session.set_constraints(Constraints.model_validate(patch))
+
+
 @dataclass(frozen=True)
 class Adapter:
     description: str
@@ -98,11 +109,11 @@ TOOLS = {
         "Patch current order limits. Omitted fields persist. Allergens are extra exclusions. "
         "Change limits only as requested. An explicit budget_override in INR requires "
         "acknowledge_budget=true after approval and cannot bypass max_total.",
-        Constraints, Cart, Commerce.set_constraints, write=True,
+        ConstraintInput, Cart, patch_constraints, write=True,
     ),
     "update_cart_item": Adapter(
         "Set the absolute quantity of a cart dish. Zero removes that dish.",
-        EditInput, Cart, lambda s, a: s.update(a.dish_id, a.quantity), write=True,
+        EditInput, Cart, lambda s, a: s.update(a.dish_id, a.quantity, a), write=True,
     ),
     "replace_cart_item": Adapter(
         "Atomically swap old_dish_id for new_dish_id, retaining quantity unless specified.",
@@ -138,8 +149,10 @@ def run_tool(engine, uid, tool, data):
         return result.model_dump(mode="json")
 
 
-def failure(code, message):
+def failure(code, message, details=None):
     error = {"code": code, "message": message}
+    if details:
+        error["details"] = details
     return types.CallToolResult(
         isError=True, structuredContent=error,
         content=[types.TextContent(type="text", text=json.dumps(error))],
@@ -165,7 +178,7 @@ async def call_tool(name, arguments):
             run_tool, request.app.state.engine, request.state.uid, tool, data,
         )
     except Problem as exc:
-        return failure(exc.code, exc.message)
+        return failure(exc.code, exc.message, exc.details)
     except Exception as exc:
         # The SDK would otherwise send exception text to the untrusted caller.
         logger.error("MCP %s failed (%s)", name, type(exc).__name__)

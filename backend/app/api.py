@@ -129,7 +129,7 @@ def add(body: Add, session: Session) -> Cart:
 
 @router.patch("/cart/items/{dish_id}")
 def update(dish_id: DishID, body: Update, session: Session) -> Cart:
-    return session.update(dish_id, body.quantity)
+    return session.update(dish_id, body.quantity, body)
 
 
 @router.delete("/cart/items/{dish_id}")

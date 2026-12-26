@@ -74,6 +74,20 @@ export function Approve({approval, send, busy}: {
 const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 export const active = (order: Order) => stages.slice(0,4).includes(order.status)
 
+export function Delivery({order, open}: {order: Order; open: () => void}) {
+  const stopped = order.status === "CANCELLED"
+  return <button className="tracking" type="button" onClick={open}>
+    <Truck size={20}/>
+    <span className="trackDetail">
+      <span className="row spread"><span aria-live="polite">#{order.order_id.slice(0, 6)} · {readable(order.status)}</span>
+        <span>View order ↗</span></span>
+      {!stopped && <span className="progress" aria-hidden="true">
+        {stages.map(s => <i key={s} className={order.timeline.includes(s) ? "complete" : ""}/>)}
+      </span>}
+    </span>
+  </button>
+}
+
 export function Orders({orders, cancel, busy}: {orders: Order[]; cancel: (id: string) => void; busy: boolean}) {
   const [selected, setSelected] = useState("")
   if (!orders.length) return <div className="empty"><Truck size={40}/><h3>No orders yet</h3>

@@ -2,7 +2,7 @@
 import re
 from datetime import UTC, datetime
 
-from .intent import NO, YES, clean, parse
+from .intent import HINGLISH, NO, YES, clean, normalize_hinglish, parse
 from .planner import options, plan
 from .provider import Failure
 
@@ -23,6 +23,9 @@ class Turn:
         self.order_id = str(order_id) if order_id else None
         self.emit = emit
         self.usage = []
+        self.prefix = ""
+        self.hinglish = None
+        self.intro = None
 
     async def preview(self, ack=False):
         data = await self.call("preview_order", high_value_ack=ack)
@@ -35,6 +38,9 @@ class Turn:
         self.emit("preview_ready", **data)
         prompt = ("Do you separately approve this amount above ₹2,000?" if high
                   else "Place this simulated order?")
+        if self.hinglish:
+            prompt = ("₹2,000 se zyada hai. Pehle amount approve karein?" if high
+                      else "Kya yeh simulated order place karoon?")
         return summary(data) + " " + prompt
 
     async def approve(self):
@@ -107,6 +113,9 @@ class Turn:
         self.emit("cart_updated", **changed)
         if not changed["items"]:
             return "Your cart is empty."
+        # Stream a verified result while the independent preview check runs.
+        self.prefix = (self.intro or ("Cart update ho gaya." if self.hinglish else "Cart updated.")) + " "
+        self.emit("text_delta", text=self.prefix)
         return await self.preview()
 
     async def run(self, message):
@@ -115,6 +124,9 @@ class Turn:
             return await self.approve()
         if text in NO:
             return "I’ve stopped. No new action was taken."
+        if HINGLISH.search(text):
+            self.hinglish = message
+            text = normalize_hinglish(text)
         if self.previous.get("stage") in {"OPTIONS", "ALTERNATIVE"}:
             choice = re.fullmatch(r"(?:the |option )?(first|second|third|1|2|3)(?: one)?", text)
             if choice:
@@ -174,6 +186,20 @@ class Turn:
                 intent.limits["max_spice_level"] = old["spice_level"] - 1
                 intent.limits["lower_spice"] = True
                 intent.limits.pop("min_spice_level", None)
+        if re.search(r"\b(my usual|my favou?rites|past orders|order again|meri pasand)\b", text):
+            quantity = intent.quantity or 1
+            choices = (await self.call("get_favourites", **intent.limits, quantity=quantity,
+                                       expected_version=cart["version"]))["items"]
+            if not choices:
+                self.pending = {"stage": "LIMITS", "limits": intent.limits}
+                return "No delivered favourites fit your current cart and limits. Which dish should I look for?"
+            self.pending = {
+                "stage": "OPTIONS", "limits": intent.limits, "version": cart["version"],
+                "ids": [d["dish_id"] for d in choices], "old": None, "quantity": quantity,
+            }
+            self.emit("options", items=choices)
+            names = " · ".join(f"{quantity} × {d['name']} ₹{quantity * d['price']}" for d in choices)
+            return f"From your delivered orders, at current prices: {names}. Which would you like to add?"
         if not (intent.named or intent.limits or intent.swap or
                 re.search(r"\b(breakfast|lunch|dinner|from)\b", text)):
             return "What kind of dish or cuisine would you like?"
@@ -182,8 +208,8 @@ class Turn:
         ):
             self.pending = {"stage": "LIMITS", "limits": intent.limits}
             return "Which dish or cuisine should I look for with those restrictions?"
-        chosen, choices = await plan(
-            self.tools, self.provider, self.messages, text, intent, cart, old, self.usage,
+        chosen, choices, self.intro = await plan(
+            self.tools, self.provider, self.messages, text, intent, cart, old, self.usage, self.hinglish,
         )
         if chosen is None:
             alternative = not choices

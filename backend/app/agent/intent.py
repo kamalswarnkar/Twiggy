@@ -26,6 +26,36 @@ def clean(message):
     return " ".join(message.lower().split()).strip(" .!?")
 
 
+HINGLISH = re.compile(
+    r"\b(mujhe|chahiye|teekha|tikha|teekhi|kam teekha|bina|nahi|nahin|mat|dikhao|"
+    r"batao|rupaye|ke andar|se kam|bagair|moongfali|mungfali|kar do|karo|mera|meri|kuch)\b"
+)
+
+
+def normalize_hinglish(text):
+    """Translate a small set of explicit limits. Never translate a phrase into approval."""
+    text = re.sub(r"\b(?:moongfali|mungfali)\b", "peanut", text)
+    text = re.sub(r"\b(?:doodh|dudh)\b", "dairy", text)
+    text = re.sub(r"\b(?:anda|ande)\b", "egg", text)
+    text = re.sub(r"\b(?:kam (?:teekha|tikha|spicy))\b", "mild", text)
+    text = re.sub(r"\b(?:teekha|teekhi|tikha)\b", "spicy", text)
+    text = re.sub(r"\b(?:dikhao|batao)\b", "show", text)
+    text = re.sub(r"\b(\w+) ke (?:bina|bagair)\b", r"without \1", text)
+    text = re.sub(r"\b(?:bina|bagair)\b", "without", text)
+    text = re.sub(r"\b(?:aur|ya)\b", "and", text)
+    text = re.sub(r"\b(\d+)\s*(?:rupaye|rupees?|rs\.?)?\s*(?:ke (?:andar|neeche)|se kam|tak)\b",
+                  r"under \1", text)
+    text = re.sub(r"\b(\d+)\s*(?:rupaye|rupees?)\b", r"₹\1", text)
+    text = re.sub(r"\b(\w+)\s+(?:nahi|nahin)(?: chahiye)?\b", r"without \1", text)
+    if re.search(r"\b(?:mat|nahin|nahi|allergy hai|se allergy)\b", text):
+        raise Failure("CLARIFY", "Kya avoid karna hai? Please specify the restriction in English.")
+    if re.fullmatch(r"(?:isko |ise )?(?:do|2) kar do", text):
+        return "make it two"
+    text = re.sub(r"\bmujhe (ek|do|teen|\d+) (?=[a-z])", lambda m: "order " +
+                  {"ek": "one", "do": "two", "teen": "three"}.get(m[1], m[1]) + " ", text)
+    return text
+
+
 def exclusions(text):
     value = re.sub(r"tree[ _-]?nuts?", "tree_nut", text)
     value = re.sub(r"(\w+)[ -]free\b", r"without \1", value)

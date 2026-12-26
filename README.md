@@ -119,6 +119,66 @@ Wait for Uvicorn startup before checking health. For live chat, set
 (normally http://localhost:5173). Stop Vite with Ctrl+C and run
 `docker compose down` to stop the API and database while keeping data.
 
+## Phase 7 · Local features
+
+The public verification above describes Phase 6. This local version adds a
+fourteenth MCP tool, `get_favourites`, and the following chat features.
+
+- A successful cart edit streams an acknowledgement before the independent
+  preview check. Expand the trace for real tool names and outcomes. The
+  server streams verified events without exposing raw model reasoning.
+- Confirm a simulated order to see a five-stage timeline in chat.
+  `GET /api/orders/{order_id}/events` checks ownership before starting SSE,
+  reads fresh status every 2.5 seconds in short transactions and emits
+  changed states only. Delivery and cancellation stop the stream.
+  The UI can poll while reconnecting, viewing Orders or tracking several
+  orders. Access tokens stay in the Authorization header.
+- After delivery, ask **Show my favourites**. The tool ranks up to 20
+  distinct dishes from the caller's delivered orders by frequency, then
+  recency. It projects each addition against today's catalogue, cart and
+  constraints and returns up to three eligible choices. Selecting one
+  checks the cart version and leads to a new preview. No model call is
+  needed for this flow.
+- Try “Mujhe kuch teekha veg chahiye, 300 rupaye ke andar, 30 minute mein,
+  bina moongfali”. The parser supports selected Romanized Hindi phrases.
+  For a direct selection the model proposes a dish and one of three
+  allowed Hinglish introductions. The controller validates both, removes
+  the wording from the tool arguments and supplies the actual total, ETA
+  and approval question. This is limited language support.
+- Dictation uses the browser's English (India) recognizer and only edits
+  the draft. Review it before sending. **Read aloud** speaks the latest
+  reply on demand. Browser support and voices vary. The browser may use
+  a speech service. Type instead when unavailable or for private input.
+
+### Run without OpenRouter quota
+
+For a local model check, use an installed Ollama instance serving
+`llama3.2:3b` at `127.0.0.1:11434`. With the seeded local Compose
+database running and the Python environment activated, run from the root
+in PowerShell. These settings apply only to the current shell.
+
+```powershell
+$env:LLM_PROVIDER = "ollama"
+$env:LLM_MODEL = "llama3.2:3b"
+$env:MCP_BASE_URL = "http://127.0.0.1:8057/mcp"
+cd backend
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8057
+```
+
+In a second PowerShell window at the root, run the following.
+
+```powershell
+$env:TWIGGY_API_ORIGIN = "http://127.0.0.1:8057"
+npm run build --prefix frontend
+npm run preview --prefix frontend -- --host 127.0.0.1 --port 4177 --strictPort
+```
+
+Open [the local preview](http://127.0.0.1:4177/). The local adapter
+uses loopback only, omits provider credentials and has no cloud fallback.
+Run `python -m scripts.check_mcp --base-url http://127.0.0.1:8057` from
+`backend/` for the SDK check. Automated tests use model and speech
+doubles. The local Llama walkthrough is separate from the benchmark.
+
 ## Phase 5 · Local evaluation results
 
 Measured on 26 December 2026 using local Docker, PostgreSQL, the authenticated
@@ -251,8 +311,8 @@ at one origin. Keep provider credentials on the backend.
    **Approve amount** must happen first. The browser gets a turn reference
    and the backend keeps the checkout secret. No automatic retry occurs
    after a lost response. Check the cart and orders before resending.
-5. Open **Orders** to track the 60-second simulation. The UI polls every
-   2.5 seconds while active or open. Cancellation requires a second click
+5. Open **Orders** to track the 60-second simulation. The Orders view
+   polls every 2.5 seconds. Cancellation requires a second click
    and is available only during placement and acceptance. The server checks
    eligibility again. Catalogue ETA is independent of this accelerated clock.
 
@@ -443,6 +503,7 @@ first. Tool failures return `code` and `message`, for example
 | track_order | order_id | Order with current status and timeline |
 | cancel_order | order_id after cancellation approval | Order with cancellation time |
 | get_profile | None | City, diet, allergens and budget only |
+| get_favourites (Phase 7) | Optional quantity, expected_version and inline limits | Up to three currently eligible delivered favourites with current unit prices |
 | set_order_constraints | Optional diet, allergens, max_total, max_eta_minutes, min_spice_level, max_spice_level, cuisine, budget_override, acknowledge_budget | Updated cart |
 | update_cart_item | dish_id, absolute quantity (0 removes) | Updated cart |
 | replace_cart_item | old_dish_id, new_dish_id, optional quantity | Updated cart after atomic swap |

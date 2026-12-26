@@ -42,14 +42,14 @@ export class ApiError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status }
 }
 
-async function request(token: string, path: string, method: string, body?: unknown) {
+async function request(token: string, path: string, method: string, body?: unknown, signal?: AbortSignal) {
   const result = await fetch("/api/" + path, {
     method, headers: {
       ...(token && {Authorization: "Bearer " + token}),
       ...(body === undefined ? {} : {"Content-Type": "application/json"}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store", signal: AbortSignal.timeout(path === "chat" && method === "POST" ? 110000 : 15000),
+    cache: "no-store", signal: signal ?? AbortSignal.timeout(path === "chat" && method === "POST" ? 110000 : 15000),
   })
   if (!result.ok) {
     const error = await result.json().catch(() => ({}))
@@ -63,10 +63,27 @@ export async function api<T>(token: string, path: string, method = "GET", body?:
   return (await request(token, path, method, body)).json()
 }
 
-// An SSE frame can span network chunks, including in the middle of a UTF-8 character.
 export async function streamChat(token: string, message: string, reply_to: string | undefined,
                                  onEvent: (event: ChatEvent) => void) {
   const result = await request(token, "chat", "POST", {message, reply_to})
+  await readEvents(result, onEvent)
+}
+
+export async function streamOrder(token: string, id: string, signal: AbortSignal, update: (o: Order) => void) {
+  const response = await request(token, "orders/" + id + "/events", "GET", undefined,
+    AbortSignal.any([signal, AbortSignal.timeout(75000)]))
+  let finished = false
+  await readEvents(response, event => {
+    if (event.event === "done" && finished) return
+    if (event.event !== "status_update" || event.data.order_id !== id || finished)
+      throw new Error("Unexpected delivery update")
+    finished = ["DELIVERED", "CANCELLED"].includes(event.data.status)
+    update(event.data)
+  })
+}
+
+// An SSE frame can span network chunks, including in the middle of a UTF-8 character.
+async function readEvents(result: Response, onEvent: (event: ChatEvent) => void) {
   if (!result.body || !result.headers.get("content-type")?.includes("text/event-stream"))
     throw new Error("Chat is unavailable.")
   const reader = result.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -88,6 +105,7 @@ export async function streamChat(token: string, message: string, reply_to: strin
       }
     }
   } finally {
+    await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowUp, ArrowUpRight, ChevronDown, CircleCheck, CircleX, Clock3, Flame, Leaf,
-  LoaderCircle, MapPin, ReceiptText, ShoppingBag, SlidersHorizontal, Sparkles, UserRound } from "lucide-react"
+  LoaderCircle, MapPin, Mic, ReceiptText, ShoppingBag, SlidersHorizontal, Sparkles, Square, UserRound, Volume2 } from "lucide-react"
 import { Account, Modal, type Mode } from "./Account"
-import { Basket, Orders, Approve, active } from "./Shopping"
-import { api, ApiError, defaults, diets, money, problem, readable, streamChat,
+import { Basket, Delivery, Orders, Approve, active } from "./Shopping"
+import { dictate, speak } from "./voice"
+import { api, ApiError, defaults, diets, money, problem, readable, streamChat, streamOrder,
   type Approval, type Cart, type Message, type Order, type Profile, type Step } from "./api"
 
 const prompts = [
@@ -12,6 +13,7 @@ const prompts = [
   {icon: Clock3, title: "Dinner for two", hint: "Biryani under ₹500", text: "Order biryani for two under ₹500"},
 ]
 const titles: Record<string,string> = {
+  get_favourites: "Checking past orders against your limits",
   view_cart: "Checking your cart", search_restaurants: "Searching restaurants",
   add_to_cart: "Adding to cart", preview_order: "Checking order details", place_order: "Placing order",
   replace_cart_item: "Swapping dishes", update_cart_item: "Updating quantity", track_order: "Tracking order",
@@ -57,12 +59,30 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
   const [error, setError] = useState("")
   const [retry, setRetry] = useState("")
   const [trackingError, setTrackingError] = useState(false)
+  const [voice, setVoice] = useState<"listen" | "read" | null>(null)
+  const [voiceNote, setVoiceNote] = useState("")
+  const stopVoice = useRef<() => void>(() => {})
+  useEffect(() => () => stopVoice.current(), [modal, busy])
+  function toggleVoice(text?: string) {
+    if (voice) { stopVoice.current(); return }
+    setVoiceNote("")
+    setVoice(text ? "read" : "listen")
+    const finish = (message: string) => { setVoice(null); setVoiceNote(message) }
+    stopVoice.current = text ? speak(text, finish) : dictate(window as Parameters<typeof dictate>[0],
+      transcript => {
+        const next = [draft.trim(), transcript].filter(Boolean).join(" ")
+        if (next.length > 1500) setVoiceNote("Dictation was too long. Your draft is unchanged.")
+        else choose(next)
+      }, finish)
+  }
   const locked = useRef(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const started = messages.length > 0
   const totalItems = cart?.items.reduce((n,i) => n + i.quantity, 0) || 0
-  const live = orders.find(active)
+  const inFlight = orders.filter(active)
+  const live = inFlight[0]
+  const recent = live ?? orders[0]
   const close = () => setModal(null)
   function logout() { setDraft(""); authenticate("") }
   function report(e: unknown) {
@@ -83,29 +103,38 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
   }
   useEffect(() => { if (token) void load() }, [token])
   useEffect(() => {
-    if (!token || (!live && modal !== "orders" && !trackingError) || busy) return
-    let stopped = false
+    if (!token || (!live && modal !== "orders" && !trackingError)) return
+    const controller = new AbortController()
+    const {signal} = controller
     let timer: number
+    function failed(e: unknown) {
+      if (signal.aborted) return
+      if (e instanceof ApiError && e.status === 401) logout()
+      else setTrackingError(true)
+    }
     async function poll() {
       try {
         const data = await api<Order[]>(token, "orders")
-        if (!stopped) { setOrders(data); setTrackingError(false) }
-      } catch (e) {
-        if (!stopped) {
-          if (e instanceof ApiError && e.status === 401) logout()
-          else setTrackingError(true)
-        }
-      }
-      if (!stopped) timer = window.setTimeout(poll, 2500)
+        if (!signal.aborted) { setOrders(data); setTrackingError(false) }
+      } catch (e) { failed(e) }
+      if (!signal.aborted) timer = window.setTimeout(poll, 2500)
     }
-    void poll()
-    return () => { stopped = true; clearTimeout(timer) }
-  }, [token, !!live, modal, busy, trackingError])
+    if (live && inFlight.length === 1 && !trackingError && modal !== "orders") {
+      void streamOrder(token, live.order_id, signal, update => {
+        if (!signal.aborted) setOrders(list => list.map(o =>
+          o.order_id === update.order_id && active(o) && update.timeline.length >= o.timeline.length ? update : o))
+      }).catch(failed)
+    } else if (!busy) {
+      timer = window.setTimeout(poll, trackingError ? 2500 : 0)
+    }
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [token, live?.order_id, inFlight.length, modal, busy, trackingError])
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
   }, [messages, approval, error])
 
   function choose(text: string) {
+    stopVoice.current()
     setDraft(text)
     setRetry("")
     input.current?.focus()
@@ -149,7 +178,8 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
   }
   function send(value: string, replyTo?: string) {
     const text = value.trim()
-    if (!text || loading || locked.current) return
+    if (!text || loading || locked.current || voice === "listen") return
+    setVoiceNote("")
     if (!token) { setDraft(text); setModal("signup"); return }
     close()
     void action(async () => {
@@ -210,16 +240,23 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
   </div>
   const composer = <form className="composer" onSubmit={e => { e.preventDefault(); send(draft) }}>
     <textarea ref={input} maxLength={1500} aria-label="Message Genie" placeholder={started ? "Ask Genie or change your order…" : "I’m craving something spicy under ₹300…"}
-      value={draft} onChange={e => setDraft(e.target.value)}
+      value={draft} readOnly={voice === "listen"} onChange={e => { setDraft(e.target.value); setVoiceNote("") }}
       onKeyDown={e => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) }
       }}/>
     <div className="row spread">
       <button type="button" className="preferences" disabled={busy} onClick={prefs}><SlidersHorizontal size={16}/>
         {token ? diets[profile.diet] + " · " + money(profile.budget) : "Preferences"}</button>
-      <button className="send" aria-label="Send message" disabled={!draft.trim() || busy}>
+      <div className="row">
+      <button className="voice" type="button" disabled={busy || voice === "read"} aria-pressed={voice === "listen"}
+        onClick={() => toggleVoice()} aria-label={voice === "listen" ? "Stop dictation" : "Dictate a message"}
+        title="Dictate in English (India). Your browser may use a speech service.">
+        {voice === "listen" ? <Square size={17}/> : <Mic size={19}/>}</button>
+      <button className="send" aria-label="Send message" disabled={!draft.trim() || busy || voice === "listen"}>
         {busy ? <LoaderCircle className="spin"/> : <ArrowUp size={24} strokeWidth={2.6}/>}</button>
+      </div>
     </div>
+    {(voice === "listen" || voiceNote) && <small role="status">{voice === "listen" ? "Listening…" : voiceNote}</small>}
   </form>
 
   return <>
@@ -251,7 +288,7 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
       <footer>Simulated orders · No real payments or deliveries</footer>
     </main> : <main className="workspace">
       <div className="chat">
-        {live && <button className="tracking" onClick={() => open("orders")}><Clock3 size={17}/> Order {readable(live.status)} · Track <ArrowUpRight size={16}/></button>}
+        {recent && <Delivery order={recent} open={() => open("orders")}/>}
         {trackingError && <small role="status">Reconnecting to orders…</small>}
         <div className="messages" ref={scroll} role="log" aria-label="Chat history">
           {messages.map((m, i) => m.role === "user" ? <div key={i} className="user">{m.content}</div> :
@@ -261,6 +298,8 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
                 {m.steps?.length ? <Trace steps={m.steps}/> : null}
                 {m.content ? <p>{m.content}</p> : busy && <span className="muted">Genie is working…</span>}
                 {i === messages.length-1 && <>
+                  {!busy && m.content && <button className="link" disabled={voice === "listen"}
+                    onClick={() => toggleVoice(m.content)}><Volume2 size={15}/>{voice === "read" ? "Stop reading" : "Read aloud"}</button>}
                   {retry && <button className="link" onClick={() => choose(retry)}>Edit and retry</button>}
                   {approval?.stage === "OPTIONS" && m.options?.map((o,j) => <button key={o.dish_id} className="choice" disabled={busy}
                     onClick={() => send("Option " + (j+1), approval.turn_id)}>{o.name} · {money(o.price)}</button>)}
@@ -271,6 +310,8 @@ function Workspace({token, authenticate, draft, setDraft}: Props) {
             </div>)}
         </div>
         {!modal && notice}
+        {!approval?.preview && !busy && orders.some(o => o.status === "DELIVERED") &&
+          <button className="usual" onClick={() => choose("Show my favourites")}>Show my favourites <ArrowUpRight size={14}/></button>}
         {composer}
         <footer>Simulated orders · Check your preview before confirming</footer>
       </div>

@@ -18,7 +18,13 @@ class OpenRouter:
 
     async def choose(self, messages, tool, usage):
         key = self.settings.llm_api_key or self.settings.openrouter_api_key
-        if self.settings.llm_provider != "openrouter" or not key:
+        if self.settings.llm_provider == "ollama" and self.settings.llm_model == "llama3.2:3b":
+            # Explicit local mode. Never forward a real provider key or fall back to the cloud.
+            url, headers = "http://127.0.0.1:11434/v1/chat/completions", {}
+        elif self.settings.llm_provider == "openrouter" and key:
+            url = "https://openrouter.ai/api/v1/chat/completions"
+            headers = {"Authorization": "Bearer " + key.get_secret_value()}
+        else:
             raise Failure("NO_PROVIDER", "The tool-calling provider is not configured.")
         payload = {
             "model": self.settings.llm_model, "messages": messages,
@@ -29,8 +35,7 @@ class OpenRouter:
         try:
             async with httpx.AsyncClient(timeout=35, trust_env=False) as client:
                 async with client.stream(
-                    "POST", "https://openrouter.ai/api/v1/chat/completions",
-                    headers={"Authorization": "Bearer " + key.get_secret_value()}, json=payload,
+                    "POST", url, headers=headers, json=payload,
                 ) as response:
                     if response.status_code == 429:
                         raise Failure("RATE_LIMITED", "The model is busy. Please try again later.")

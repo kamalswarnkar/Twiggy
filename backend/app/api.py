@@ -1,11 +1,14 @@
 """Synchronous FastAPI adapters. Keep service transactions within worker calls."""
+import asyncio
 from collections import defaultdict, deque
 from threading import Lock
 from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
+from anyio import to_thread
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field
 
@@ -165,6 +168,39 @@ def history(session: Session) -> list[Order]:
 @router.get("/orders/{order_id}")
 def track(order_id: UUID, session: Session) -> Order:
     return orders.track(session, order_id)
+
+
+@router.get("/orders/{order_id}/events", response_class=StreamingResponse)
+def delivery_events(order_id: UUID, session: Session, request: Request, credentials=Depends(bearer)):
+    # Check ownership before sending HTTP 200. The function-scoped dependency
+    # releases the first transaction before the stream begins.
+    first = orders.track(session, order_id)
+    state = request.app.state
+
+    def refresh():
+        uid = auth.verify(credentials.credentials, state.secret)
+        with state.engine.begin() as conn:
+            return orders.track(Commerce(conn, uid, write=False), order_id)
+
+    async def stream():
+        current, last = first, None
+        while True:
+            if current.status != last:
+                yield f"event: status_update\ndata: {current.model_dump_json()}\n\n"
+                last = current.status
+            if last in {"DELIVERED", "CANCELLED"}:
+                yield "event: done\ndata: {}\n\n"
+                return
+            await asyncio.sleep(2.5)
+            try:
+                current = await to_thread.run_sync(refresh)
+            except Problem:
+                # An expired token must reauthenticate on the next HTTP request.
+                return
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={
+        "Cache-Control": "private, no-store", "X-Accel-Buffering": "no",
+    })
 
 
 @router.post("/orders/{order_id}/cancel")

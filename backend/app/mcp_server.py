@@ -18,8 +18,8 @@ from . import auth, catalogue, orders
 from .commerce import Commerce
 from .errors import Problem, unauthorized
 from .schemas import (
-    Add, Approval, Cart, Constraints, DishID, EvalProfile, Filters, Input, Menu,
-    Order, Place, Preview, Results, Swap, Update,
+    Add, Approval, Cart, Constraints, Dish, DishID, EditLimits, EvalProfile, Filters, Input, Menu,
+    Order, Place, Preview, Quantity, Results, Swap, Update,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,14 @@ class EditInput(Update):
 
 class OrderInput(Input):
     order_id: UUID
+
+
+class FavouriteInput(EditLimits):
+    quantity: Quantity = 1
+
+
+class Favourites(BaseModel):
+    items: list[Dish]
 
 
 class ConstraintInput(Constraints):
@@ -104,6 +112,11 @@ TOOLS = {
     ),
     "get_profile": Adapter(
         "Read city, diet, allergen exclusions and default INR budget.", Input, EvalProfile, public_profile,
+    ),
+    "get_favourites": Adapter(
+        "Suggest up to three dishes from your delivered orders that fit your current cart, "
+        "profile and optional tighter limits. Prices are current per serving. No cart changes.",
+        FavouriteInput, Favourites, orders.favourites,
     ),
     "set_order_constraints": Adapter(
         "Patch current order limits. Omitted fields persist. Allergens are extra exclusions. "

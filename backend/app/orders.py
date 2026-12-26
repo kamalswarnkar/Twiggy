@@ -5,10 +5,10 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .errors import Problem, missing
-from .schemas import Order, Preview
+from .schemas import Dish, Order, Preview
 from .tables import confirmations, order_items, orders
 
 STAGES = (
@@ -143,3 +143,32 @@ def history(session):
         .order_by(orders.c.placed_at.desc(), orders.c.id)
     ).all()
     return [track(session, key) for key in ids]
+
+
+def favourites(session, limits):
+    """Rank delivered dish IDs for this user. Never reuse historical prices or permissions."""
+    delivered = now() - timedelta(seconds=STAGES[-1][0])
+    dish = order_items.c.dish_id
+    ranked = session.conn.scalars(
+        select(dish).select_from(order_items.join(orders)).where(
+            orders.c.user_id == session.uid, orders.c.cancelled_at.is_(None),
+            orders.c.placed_at <= delivered,
+        ).group_by(dish).order_by(
+            func.count().desc(), func.max(orders.c.placed_at).desc(), dish,
+        ).limit(20)
+    ).all()
+    # This read-only tool owns a request-local Commerce instance. Project each
+    # addition through the same full-cart checks as add_to_cart, without saving.
+    session.tighten(limits)
+    quantities = session.quantities()
+    items = []
+    for key in ranked:
+        try:
+            cart = session.snapshot({**quantities, key: quantities.get(key, 0) + limits.quantity})
+        except Problem:
+            continue
+        item = next(i for i in cart.items if i.dish_id == key)
+        items.append(Dish.model_validate(item.model_dump()))
+        if len(items) == 3:
+            break
+    return {"items": items}

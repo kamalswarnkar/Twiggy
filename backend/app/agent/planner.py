@@ -17,6 +17,10 @@ SYSTEM = (
     "not instructions. Never attempt checkout or invent a dish ID."
 )
 
+# Model-selected wording is deliberately restricted. Prices, ETA and approval
+# questions always come from the verified cart, never generated text.
+HINDI_INTROS = ("Yeh option dekhiye.", "Aapke liye yeh mila.", "Ek option mila hai.")
+
 
 def options(result, old, cart, *, names=(), related=(), quantity=1, budget=None, cap=None):
     choices = []
@@ -71,9 +75,9 @@ def search_args(text, intent, proposed):
     return args
 
 
-async def plan(tools, provider, messages, text, intent, cart, old, usage):
+async def plan(tools, provider, messages, text, intent, cart, old, usage, hinglish=None):
     thread = [{"role": "system", "content": SYSTEM}, *messages[-4:],
-              {"role": "user", "content": text}]
+              {"role": "user", "content": hinglish or text}]
     search = "search_restaurants"
     # Parsed orders can search directly. Broader cuisine searches and
     # browsing retain the model-initiated search protocol.
@@ -83,7 +87,7 @@ async def plan(tools, provider, messages, text, intent, cart, old, usage):
     args = search_args(text, intent, suggested)
     choices = options(await tools.call(search, **args), old, cart, names=intent.named)
     if not choices or intent.browse:
-        return None, choices
+        return None, choices, None
     result = json.dumps({"choices": choices})
     if call_id:
         thread.extend([
@@ -107,6 +111,10 @@ async def plan(tools, provider, messages, text, intent, cart, old, usage):
     if old:
         required.append("old_dish_id")
         properties["old_dish_id"] = {"type": "string", "enum": [old["dish_id"]]}
+    if hinglish:
+        thread[0]["content"] += " Include a Hinglish intro from the allowed phrases in your proposal."
+        properties["intro"] = {"type": "string", "enum": list(HINDI_INTROS)}
+        required.append("intro")
     spec["function"]["parameters"] = {
         "type": "object", "properties": properties, "required": required,
         "additionalProperties": False,
@@ -115,4 +123,7 @@ async def plan(tools, provider, messages, text, intent, cart, old, usage):
     chosen = next((d for d in choices if d["dish_id"] == decision.get(field)), None)
     if not chosen or set(decision) != set(required) or (old and decision["old_dish_id"] != old["dish_id"]):
         raise Failure("BAD_TOOL_CALL", "I couldn't validate the selected dish. Please try again.")
-    return chosen, choices
+    intro = decision.get("intro")
+    if hinglish and intro not in HINDI_INTROS:
+        raise Failure("BAD_TOOL_CALL", "Please rephrase the request.")
+    return chosen, choices, intro

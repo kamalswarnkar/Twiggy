@@ -116,7 +116,15 @@ summary { display: flex; align-items: center; gap: 7px; width: fit-content; font
 .chat .composer { padding: 13px 15px 12px 19px; border-radius: 21px }
 .chat textarea { height: 46px; font-size: 16px }
 .chat footer { padding: 13px 0 }
-.tracking { margin-top: 12px; background: #dfefc7; text-transform: capitalize }
+.tracking { margin-top: 12px; background: #e4f1d6; border-radius: 15px; gap: 13px; font-size: 13px; text-align: left }
+.trackDetail { flex: 1 }
+.trackDetail [aria-live] { text-transform: capitalize }
+.progress { display: flex; gap: 4px; margin-top: 7px }
+.progress i { flex: 1; background: #cadbb9; border-radius: 3px; height: 4px }
+.progress .complete { background: #238353 }
+.voice { padding: 9px }
+.voice[aria-pressed=true] { background: #ffe2d2; color: #9c301b }
+.usual { align-self: flex-start; font-size: 13px; border: 1px solid var(--line); padding: 7px 12px; margin: 6px 0 10px }
 aside { margin: 30px 0; border-radius: 22px; border: 1px solid var(--line); align-self: start; max-height: calc(100% - 60px); background: var(--white); padding: 24px; overflow: auto }
 aside h2 { margin-bottom: 18px }
 .basket { display: grid; gap: 12px; font-size: 15px }
@@ -193,4 +201,9 @@ article p { margin: 12px 0 }
   .city svg { display: none }
 }
 @media(max-width: 374px) { .city { display: none } }
+@media(max-width: 390px) {
+  .preferences { font-size: 12px; padding: 8px; gap: 4px }
+  .composer .row { gap: 4px }
+  .tracking { font-size: 12px; padding: 9px; gap: 6px }
+}
 @media(prefers-reduced-motion: reduce) { * { transition: none!important; animation: none!important } }

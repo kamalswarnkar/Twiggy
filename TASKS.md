@@ -89,17 +89,17 @@ Suggested commit: `test: evaluate real agent intents and MCP safety boundaries`.
 - [x] Document architecture, setup, environment, seed, live URLs, curl, tested SDK client, tools, approval policy, evaluation reproduction, measured results and limitations.
 - [x] Verify public repository creation after unlock, run tests and external checks, review organizer requirements and deadline.
 - [x] Scan checkout, deployment bundle and a sample of runtime logs for credential patterns.
-- [ ] Confirm clean Git status after Phase 6 is authorized for commit. Keep changes local for now. Submit only on explicit authorization.
+- [x] Confirm clean Git status after Phase 6 commit and push to dev. Submit only on explicit authorization.
 **Gate:** evaluator can use public URL and fresh token without private credentials; clean-checkout instructions verified.
 Suggested commit: `docs: document deployment, MCP client usage and measured evaluations`.
 
 ## Phase 7 — conditional bonus, only with remaining time
-- [ ] G1 streaming/tool trace (already targeted in phase 3/4).
-- [ ] G3 SSE/polling timeline updates in chat.
-- [ ] G2 past orders as preferences, only for current user, revalidate current restrictions.
-- [ ] Hinglish via actual model response + test.
-- [ ] Browser speech recognition/synthesis with availability fallback; do not claim universal support.
-- [ ] Skip shared-link group ordering/weather unless mandatory work complete.
+- [x] G1 stream the verified cart change before preview and show the MCP trace.
+- [x] G3 authenticated SSE delivery timeline in chat with polling fallback.
+- [x] G2 suggest delivered favourites via MCP, scoped to the caller and checked against current conditions.
+- [x] Test a limited Hinglish vocabulary and actual structured model response via local Ollama.
+- [x] Dictation into an editable draft and opt-in read aloud. Browser API doubles cover fallback and cancellation. Physical speech hardware unverified.
+- [x] Skip shared-link group ordering and weather to protect the deadline.
 **Gate:** all optional features tested, no regressions. If time tight stop bonus work.
 
 ## Phase 8 — walkthrough, reserve 2h
@@ -121,8 +121,38 @@ Suggested commit: `docs: document deployment, MCP client usage and measured eval
 | 3 | Local chat gate passed, pushed to dev | From backend: `python -m scripts.check_chat` twice with live provider, `python -m pytest -q --tb=short` (33 passed in 65.44s). Commit 8be9d40 verified on origin/dev. | Local only. Model choices vary. |
 | 4 | Local UI gate passed, pushed to dev | Production build and browser walkthrough, 3 frontend tests and 34 backend tests passed. Commit 553c70a verified on origin/dev. | Vite warns about two lucide-react module directives. |
 | 5 | Evaluation and security gate passed, pushed to dev | 40/40 local rubric, 25 cases used live inference. Offline report audit and 43 backend tests passed. Commit b6d5549 verified on origin/dev. | Organizer tests are unavailable. |
-| 6 | Live on free infrastructure, changes uncommitted | [Public app](https://twiggy-genie-pi-fawn.vercel.app/), SDK, browser, provider, persistence and clean environment checks below | Phase 6 Git publication and contest submission pending authorization. |
-| 7–8 | Pending | No additional bonus work in Phase 6 | Reserve time for the walkthrough. |
+| 6 | Deployed and pushed to dev | [Public app](https://twiggy-genie-pi-fawn.vercel.app/), commit de2fe9b verified on origin/dev | Production remains at Phase 6. |
+| 7 | Local changes only | See local verification below | No Phase 7 Git publication or deployment. |
+| 8 | Pending | Walkthrough preparation | No contest submission made by Codex. |
+
+### Phase 7 evidence · 26 December 2026
+
+- Real local Ollama `llama3.2:3b` returned “Yeh option dekhiye.” with
+  the dish selection. Four authenticated MCP calls led to a ₹92 Pani Puri
+  preview, 22 minutes, vegetarian, excluding peanut. The order list stayed
+  empty. This synthetic smoke used 877 prompt and 33 completion tokens
+  reported by Ollama. No OpenRouter calls or new scored benchmark.
+- `python -m pytest -q --tb=short tests/test_bonus.py` initially passed
+  4 tests. Real SDK and PostgreSQL checks include cross-user denial,
+  cancellation during streaming, delivered-only favourites, restrictive
+  profile changes, full cart limits, rejected model wording and streamed
+  text matching persisted chat.
+- `npm test --prefix frontend` passed 8 tests including mocked speech APIs
+  and interrupted or mismatched delivery streams. `npm run build --prefix frontend`
+  passed with the two existing lucide-react directive warnings.
+- Final backend run with `LLM_PROVIDER=disabled` and
+  `python -m pytest -q --tb=short` passed 47 tests in 131.49 s.
+  `python -m scripts.check_mcp --base-url http://127.0.0.1:8057`
+  verified 14 typed tools using SDK 1.30.0, protocol 2025-11-25
+  and a ₹343 placement, tracking and cancellation.
+- Local production build at 127.0.0.1:4177 with real Ollama, local MCP
+  and PostgreSQL. Signed up and sent the Hinglish request in README.
+  Verified four tool calls, ₹92 preview and explicit confirmation.
+  Watched all five live stages in chat without opening Orders. Checked
+  narrow layouts at 320 and 390 pixels. After delivery, the favourites
+  trace showed get_favourites. The suggestion left the cart empty until
+  selected. Declining the new preview left one delivered order. Signed
+  out with zero browser console warnings or errors.
 
 ### Phase 6 evidence · 26 December 2026
 
@@ -293,6 +323,8 @@ eggetarian tests. These counts describe inputs only.
 ## Failure journal (fill with real failures)
 | Case/test | Actual failure | Root cause | Change / commit | Rerun outcome |
 |---|---|---|---|---|
+| Phase 7 local preview | Second preview failed to start | Existing Vite preview held the project lock | Used a separate port with Vite's parallel preview flag and explicit local proxy | Local preview and MCP checks passed |
+| Phase 7 verification | Earlier suite output and test servers became unavailable after interruption | Local sessions ended and Docker Desktop was stopped | Restarted the local database, Ollama and test servers, then reran tests | 47 backend and 8 frontend tests passed, browser flow completed |
 | Phase 6 cloud access | CLI authorization expired | Initial sign-in sessions were no longer valid | Refreshed sign-in with the developer | Free projects provisioned and public HTTPS tests passed |
 | Phase 6 clean install | Initial verification used the existing local environment | Temporary checkout path was expanded incorrectly | Guarded the checkout path and verified the new environment before rerunning | Fresh dependencies passed pip check and 43 backend tests |
 | Phase 0 provider smoke | google/gemma-4-31b-it:free returned HTTP 429 | Rate limit, exact quota unknown | Selected nvidia/nemotron-3.5-lightning:free | Returned expected probe, call ID and arguments. No agent evaluation. |

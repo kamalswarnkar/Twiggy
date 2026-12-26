@@ -84,7 +84,7 @@ async def produce(app, uid, token, body, emit):
         if answer:
             messages.extend([
                 {"role": "user", "content": body.message},
-                {"role": "assistant", "content": answer},
+                {"role": "assistant", "content": (turn.prefix if turn else "") + answer},
             ])
         await asyncio.shield(to_thread.run_sync(
             state.finish, app.engine, app.secret, uid, turn_id, messages, pending, order_id,

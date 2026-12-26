@@ -19,6 +19,8 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_HOST: db
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      EVAL_ENDPOINT_ENABLED: ${EVAL_ENDPOINT_ENABLED:-true}
       POSTGRES_PORT: "5432"
     ports:
       - "127.0.0.1:8000:8000"

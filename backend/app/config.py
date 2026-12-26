@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 55432
     postgres_password: SecretStr | None = None
+    jwt_secret: SecretStr | None = None
+    eval_endpoint_enabled: bool = True
     llm_provider: str = "openrouter"
     llm_model: str = "nvidia/nemotron-3.5-lightning:free"
     llm_api_key: SecretStr | None = None

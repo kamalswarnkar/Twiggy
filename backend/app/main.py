@@ -1,14 +1,25 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from .db import dishes, make_engine, restaurants
+from .api import Throttle, router
+from .config import Settings
+from .errors import Problem
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings = Settings()
+    if not settings.jwt_secret or len(settings.jwt_secret.get_secret_value().strip()) < 32:
+        raise RuntimeError("Set JWT_SECRET to a random secret of at least 32 characters")
+    app.state.secret = settings.jwt_secret.get_secret_value()
+    app.state.eval_enabled = settings.eval_endpoint_enabled
+    app.state.throttle = Throttle()
     app.state.engine = make_engine()
     try:
         yield
@@ -17,6 +28,25 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+app.include_router(router)
+
+
+@app.exception_handler(Problem)
+async def domain_error(request, error):
+    headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else {}
+    return JSONResponse(
+        {"code": error.code, "message": error.message}, status_code=error.status, headers=headers
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, error):
+    # FastAPI's default details can echo passwords and confirmation IDs.
+    fields = [str(e["loc"][1]) for e in error.errors() if len(e["loc"]) > 1]
+    return JSONResponse(
+        {"code": "INVALID_INPUT", "message": "Check request fields", "fields": fields},
+        status_code=422,
+    )
 
 
 @app.get("/healthz")

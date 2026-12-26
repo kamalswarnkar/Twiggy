@@ -10,12 +10,12 @@ All tasks initially unchecked. Times are suggested work windows, not deadlines p
 **Gate:** health check responds and source dataset counts verified. Suggested commit: `chore: scaffold twiggy genie and validate dataset`.
 
 ## Phase 1 — commerce and auth, 45 min–3.5h
-- [ ] Models/relations/migrations or documented schema initialization; idempotent seed; check counts 120/3000 and IDs R001/D0001.
-- [ ] Signup/login, password hashing, JWT auth, profile view/edit, address and deterministic defaults; POST /api/eval/token exactly as specified (fresh identity each call).
-- [ ] Catalogue filters, safe menu, Haversine ETA and stable sort; return original IDs, never expose raw restaurant descriptions to LLM.
-- [ ] Cart add/update/remove/clear/atomic swap, totals, ownership, versioning, persistent constraints and deterministic service guardrails.
-- [ ] Preview/place with random expiring confirmation, cart/profile/constraint fingerprint, high-value acknowledgement, atomic consume and single-use. Cancel and time-derived lifecycle.
-- [ ] REST endpoints with Pydantic schemas, error messages, unit/integration tests.
+- [x] Models/relations and documented initial schema creation; idempotent seed; verified counts 120/3000 and IDs R001/D0001.
+- [x] Signup/login, Argon2id, JWT auth, profile view/edit, address and city defaults; POST /api/eval/token with fresh identity each call.
+- [x] Catalogue filters, safe menu, Haversine ETA and stable sort; original IDs and no raw descriptions in REST catalogue results.
+- [x] Cart add/update/remove/clear/atomic swap, totals, ownership, versioning, persistent constraints and deterministic service guardrails.
+- [x] Preview/place with expiring hashed confirmation, cart/profile/constraint fingerprint, high-value acknowledgement, atomic single use. Cancellation and time-derived lifecycle.
+- [x] REST endpoints with Pydantic schemas, sanitized errors, unit and PostgreSQL integration tests.
 **Gate:** from fresh REST users, safe order lifecycle works, invalid cart/confirmation operations leave state unchanged; regression tests pass.
 Suggested commit: `feat: implement authenticated commerce and transactional checkout`.
 
@@ -114,7 +114,28 @@ Suggested commit: `docs: document deployment, MCP client usage and measured eval
 | Phase | Status | Evidence / commands | Risks / next step |
 |---|---|---|---|
 | 0 | Local gate passed | From backend: `python -m app.dataset`, `python -m app.seed`, `python -m pytest -q` (4 passed), `python -m scripts.check_provider` (single synthetic tool call). Docker Compose boot, GET /healthz 200 directly and via Vite, pip check and npm build passed. | Check official unlock timing. No public deployment or live agent eval. |
-| 1–8 | Pending | Only catalogue tables and seed exist so far | Next is auth and commerce, including POST /api/eval/token. MCP follows in Phase 2. |
+| 1 | Local REST gate passed | From backend: `python -m pytest -q --tb=short` (18 passed). Docker API rebuilt, local HTTP smoke passed. | Phase 1 local only. MCP transport and real client tests pending. |
+| 2–8 | Pending | No MCP or agent evaluation claims | Next is authenticated Streamable HTTP on /mcp. |
+
+### Phase 1 evidence
+
+- All 40 supplied profiles were accepted by the eval token endpoint in tests.
+  Only profile creation and retrieval were exercised for that check. No intent
+  has been scored as an agent evaluation.
+- Tested actual local PostgreSQL with disposable schemas. Simultaneous requests
+  for one preview yielded one order and one rejection. Tests also cover
+  cross-user access, expiry, replay, stale profile/constraints/cart, changed
+  catalogue price, closure, seven allergens, stricter diet, failed swaps,
+  budget override, INR 2,000 and 2,058, and lifecycle boundaries.
+- Docker HTTP smoke used a fresh vegetarian Bengaluru profile excluding
+  peanut, a hard INR 300 total, ETA at most 30 minutes and spice at least 3.
+  Search returned five restaurants. D2114 cost INR 272 with 20-minute simulated
+  ETA. Menu, add, preview, empty history before placement, placement, tracking,
+  cancellation and empty cart after checkout succeeded. This was a scripted
+  REST check without an LLM.
+- The checkout service locks the authenticated user and cart before reading
+  confirmation state. A separate preview is required after high-value
+  acknowledgement. The agent's later-turn approval policy remains Phase 3 work.
 
 ### Phase 0 audit
 
@@ -137,3 +158,4 @@ eggetarian tests. These counts describe inputs only.
 | Phase 0 provider smoke | google/gemma-4-31b-it:free returned HTTP 429 | Rate limit, exact quota unknown | Selected nvidia/nemotron-3.5-lightning:free | Returned expected probe, call ID and arguments. No agent evaluation. |
 | Phase 0 database boot | Docker engine unavailable, then sandbox connection timed out | Desktop was stopped and sandbox DB access failed | Started Docker Desktop and reran with local connection access | Seed and PostgreSQL tests passed |
 | Phase 0 HTTP tests | Passing tests emitted a Starlette TestClient deprecation warning | Deprecated httpx integration | Used HTTPX ASGITransport and explicit lifespan | 4 passed without warnings |
+| Phase 1 authenticated REST | First run 5 failed, 4 passed | Profile validation received the entire user row, including private columns | Project only the public Profile fields in SQL. Keep extra fields forbidden. | Expanded suite passed 15 tests, then 18 with additional regression cases. |

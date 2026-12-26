@@ -1,13 +1,9 @@
-from uuid import uuid4
-
 import httpx
 import pytest
-from sqlalchemy import URL, create_engine, select
-from sqlalchemy.schema import CreateSchema, DropSchema
+from sqlalchemy import select
 
 from app import main
 from app.dataset import check_csv, load_dataset
-from app.config import Settings
 from app.db import dishes, restaurants
 from app.seed import seed
 
@@ -24,31 +20,6 @@ def test_csv_mismatch_fails(tmp_path):
     path.write_text("id,price\nA,10\n", encoding="utf-8")
     with pytest.raises(ValueError, match="differs"):
         check_csv(path, [{"id": "A", "price": 11}])
-
-
-@pytest.fixture
-def database(monkeypatch):
-    # Use a unique schema on the local Compose database, never a hosted DATABASE_URL.
-    password = Settings().postgres_password
-    if not password:
-        pytest.fail("Configure local POSTGRES_PASSWORD and start the Compose database")
-    url = URL.create(
-        "postgresql+psycopg", username="twiggy", password=password.get_secret_value(),
-        host="127.0.0.1", port=55432, database="twiggy",
-    )
-    engine = create_engine(url)
-    schema = "test_" + uuid4().hex
-    with engine.begin() as conn:
-        conn.execute(CreateSchema(schema))
-    isolated = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
-    monkeypatch.setattr(main, "make_engine", lambda: isolated)
-    try:
-        yield isolated
-    finally:
-        isolated.dispose()
-        with engine.begin() as conn:
-            conn.execute(DropSchema(schema, cascade=True))
-        engine.dispose()
 
 
 @pytest.mark.anyio

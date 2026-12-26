@@ -5,7 +5,7 @@ India AI Open, Round 2 · Simulated food ordering in six Indian cities.
 [Open Twiggy Genie](https://twiggy-genie-pi-fawn.vercel.app/) ·
 [REST docs](https://twiggy-genie-pi-fawn.vercel.app/docs) ·
 [Database health](https://twiggy-genie-pi-fawn.vercel.app/healthz) ·
-[Evaluation evidence](evals/) · [Progress](TASKS.md)
+[Evaluation evidence](evals/)
 
 React sends chat turns to FastAPI and reads streamed events. Genie uses
 the official Python MCP client over HTTPS with the caller's bearer token.
@@ -119,10 +119,10 @@ Wait for Uvicorn startup before checking health. For live chat, set
 (normally http://localhost:5173). Stop Vite with Ctrl+C and run
 `docker compose down` to stop the API and database while keeping data.
 
-## Phase 7 · Local features
+## Phase 7 · Live features
 
-The public verification above describes Phase 6. This local version adds a
-fourteenth MCP tool, `get_favourites`, and the following chat features.
+The earlier 13-tool check describes Phase 6. The deployed Phase 7 release
+adds a fourteenth MCP tool, `get_favourites`, and the following chat features.
 
 - A successful cart edit streams an acknowledgement before the independent
   preview check. Expand the trace for real tool names and outcomes. The

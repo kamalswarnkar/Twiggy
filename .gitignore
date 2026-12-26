@@ -30,3 +30,9 @@ dist/
 *.tsbuildinfo
 *.pem
 *.key
+
+# Local project instructions, progress and Phase 8 rehearsal
+/AGENTS.md
+/TASKS.md
+/WALKTHROUGH.md
+/backend/scripts/walkthrough.py

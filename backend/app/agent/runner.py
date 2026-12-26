@@ -187,15 +187,19 @@ class Turn:
         )
         if chosen is None:
             alternative = not choices
+            qty = intent.quantity or (old["quantity"] if old else 1)
             if alternative and (intent.named or "from" in text):
                 # Drop only the name query. Never relax safety, price or ETA.
                 result = await self.call("search_restaurants", **intent.limits, limit=20)
-                choices = options(result, old, cart)[:1]
+                limits = cart["constraints"]
+                budget = limits.get("budget_override") or (await self.call("get_profile"))["budget"]
+                caps = [x for x in (limits.get("max_total"), intent.limits.get("max_total")) if x]
+                choices = options(result, old, cart, related=intent.named, quantity=qty,
+                                  budget=budget, cap=min(caps, default=None))[:1]
             if not choices:
                 self.pending = {"stage": "LIMITS", "limits": intent.limits}
                 return "I couldn’t find an eligible match. Which other dish should I check?"
             choices = choices[:3]
-            qty = intent.quantity or (old["quantity"] if old else 1)
             self.pending = {
                 "stage": "ALTERNATIVE" if alternative else "OPTIONS", "limits": intent.limits,
                 "version": cart["version"], "ids": [d["dish_id"] for d in choices],
@@ -205,7 +209,8 @@ class Turn:
             if alternative:
                 item = choices[0]
                 return (f"No exact match. Would you like {qty} × {item['name']} instead "
-                        f"at ₹{item['price']} each, ETA {item['eta_minutes']} minutes?")
+                        f"at ₹{item['price']} each, total ₹{qty * item['price']}, "
+                        f"ETA {item['eta_minutes']} minutes?")
             return " · ".join(f"{d['name']} ₹{d['price']}" for d in choices) + ". Which would you like?"
         if old:
             return await self.mutate(cart, "replace_cart_item", {

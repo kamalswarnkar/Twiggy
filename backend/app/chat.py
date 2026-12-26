@@ -14,7 +14,7 @@ from pydantic import Field, ValidationError, field_validator
 from . import auth
 from .agent import state
 from .agent.client import connect
-from .agent.provider import Failure
+from .agent.provider import Failure, OpenRouter
 from .agent.runner import Turn
 from .api import bearer
 from .errors import Problem, unauthorized
@@ -91,7 +91,8 @@ async def produce(app, uid, token, body, emit):
         ))
     emit("text_delta", text=answer)
     emit("done", turn_id=str(turn_id), stage=pending.get("stage", "BUILDING"),
-         tool_calls=turn.tools.count if turn else 0, usage=turn.usage if turn else [])
+         tool_calls=turn.tools.count if turn else 0, usage=turn.usage if turn else [],
+         model=app.provider.settings.llm_model if isinstance(app.provider, OpenRouter) else None)
 
 
 @router.post("/api/chat", response_class=StreamingResponse)

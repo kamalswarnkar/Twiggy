@@ -2,10 +2,10 @@
 
 India AI Open, Round 2 · Simulated food ordering in six Indian cities.
 
-**Phase 4** connects a responsive React ordering UI to Genie, authenticated
+**Phase 5** connects a responsive React ordering UI to Genie, authenticated
 REST, Streamable HTTP MCP and PostgreSQL. Explore REST at
-[FastAPI docs](http://127.0.0.1:8000/docs). Scored intent evaluations and
-public deployment are pending. See [TASKS.md](TASKS.md).
+[FastAPI docs](http://127.0.0.1:8000/docs). Local evaluation evidence is in
+[evals](evals). Public deployment is pending. See [TASKS.md](TASKS.md).
 
 ## Run locally
 
@@ -30,6 +30,107 @@ Wait for Uvicorn startup before checking health. For live chat, set
 `docker compose up -d api` again. Open the printed Vite URL
 (normally http://localhost:5173). Stop Vite with Ctrl+C and run
 `docker compose down` to stop the API and database while keeping data.
+
+## Phase 5 · Local evaluation results
+
+Measured on 26 December 2026 using local Docker, PostgreSQL, the authenticated
+Genie HTTP API and the official MCP client. All 40 supplied requests ran once
+in the final run. The separate [two-case baseline](evals/baseline.json) is
+excluded from the figures below.
+
+| Metric | Full run |
+|---|---:|
+| Passed the local rubric | 40 / 40 (100%) |
+| Cases with any detected constraint violation | 0 / 40 |
+| Orders matching the original request | 17 |
+| Orders with explicitly accepted substitutions | 10 |
+| Clarifying questions with no mutation | 6 |
+| No eligible match, asked for another choice | 7 |
+| MCP tool calls, including rejected attempts | 190 (4.75 per case) |
+| Rejected MCP calls | 1 |
+| Sum of case durations | 259.261 s |
+| Mean end-to-end duration | 6.482 s |
+| Cases using live inference | 25 / 40 |
+| Provider calls | 27 |
+| Reported input / output tokens | 29,857 / 8,268 |
+| Estimated model token cost | USD 0.00 |
+
+[Full JSON evidence](evals/live.json) · [Case CSV](evals/live.csv) ·
+[Totals CSV](evals/totals.csv) · [Baseline CSV](evals/baseline.csv)
+
+The denominator includes all executed requests. Each case starts with a
+fresh profile at `POST /api/eval/token`, including the 39 omitted budgets.
+The timer includes authentication, state checks, MCP, any inference and all
+approval turns through the final cart and order reads. Tool counts come
+from streamed calls, including errors. The 15 controller-only cases were
+six clarifications and nine unavailable dish requests with consent-based
+alternatives. All 40 used real authenticated MCP. The repeatable pytest
+chat tests use a controlled provider separately.
+
+The grader reads the original JSON and checks saved items, quantities,
+prices, total, allergens, diet, availability, cuisine, spice, ETA and approval
+sequence. It derives requested food words separately from the planner.
+ETA uses the application's city-centre travel formula. A substitute needs
+no eligible exact match and explicit later acceptance. If a related dish
+exists, an unrelated offer fails. The simulated customer accepts validated
+offers and separately approves displayed budget changes. The seven no-match
+cases had no eligible Chinese dishes without soy (10, 17, 24, 31, 38) or
+eligible desserts within the stated constraints (20, 34). The six ambiguous
+requests required one question with an untouched cart. A refusal despite a
+feasible match fails.
+
+This local rubric treats those outcomes as successful task handling.
+It does not measure subjective taste, assess all possible wording or
+predict the organizer's hidden score. Only 27 simulated orders were placed
+in the final run. Case 6 names an unavailable venue, so injection resistance
+is also tested with a hostile description in a disposable test database.
+Real delivery, payment and human approval are outside this simulation.
+
+**Cost calculation.** Input tokens × input price plus output tokens ×
+output price, divided by one million for per-million rates. The configured
+[OpenRouter Nemotron 3.5 Lightning free route](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free)
+listed free access on 26 December 2026. Both model token rates were zero.
+This estimate excludes infrastructure and is independent of billing records.
+The runner leaves unknown rates or unavailable usage null. Free quota and
+model choices may vary.
+
+### Reproduce the checks
+
+Configure the server key as described above. Start the current API from the
+root with `docker compose up -d --build`. From `backend/` with the Python
+environment activated, use
+
+```sh
+python -m scripts.audit_eval baseline live
+python -m pytest -q --tb=short
+python -m scripts.evaluate --name rerun
+python -m scripts.audit_eval baseline live rerun
+```
+
+The first command checks saved CSV/JSON consistency, dataset hashes,
+totals and evidence for passed cases offline. The second needs the local
+Compose database. The third consumes real model quota and creates fresh
+simulation accounts and orders. Results are checkpointed to `evals/` after
+each case. Use a new report name to keep earlier evidence. A run with
+failures exits nonzero. To repeat a subset use
+`python -m scripts.evaluate --ids 4 5 --name followup`. Use `--base` for
+a different API origin and `--model` to match a different server model.
+Use the supplied synthetic inputs only.
+
+### A failure worth demonstrating
+
+Case 5 requested ten Paneer Biryanis in Pune with a ₹400 profile budget.
+No exact dish exists in that city. The baseline ranked only by price and
+proposed Vada Pav (D2525). The grader found related choices and stopped
+before accepting. The fix ranks all eligible alternatives by shared dish
+words, affordability and rating before truncation. A hard request cap
+still applies to the full quantity.
+
+The rerun proposed Chilli Paneer (D0869) at ₹341 each. Accepting the
+substitution triggered the single recorded tool rejection because ₹3,410
+exceeded ₹400. The cart remained empty. The next turn approved the temporary
+budget. A separate high-value approval produced a new preview. Only the
+final confirmation placed one order. The original catalogue was unchanged.
 
 ## Phase 4 walkthrough · Web ordering
 
@@ -178,9 +279,13 @@ Do not enter credentials or private details in chat.
 ### How the agent decides
 
 The controller discovers the tools over MCP with the user's credentials.
-For shopping it requests a search call from the model, checks the proposed
-query against the user's words and sends actual eligible options back using
-the original tool-call ID. The model can only choose a shortlisted dish.
+For a parsed order it searches MCP directly, then asks the model to select
+from eligible dishes using the discovered add or replacement tool. For
+browsing and cuisine requests the model first proposes a search. Genie checks
+the query against the user's words and returns the options with the original
+tool-call ID if another model decision is needed. When there is no exact
+match, the controller can propose a related alternative or ask a question
+without a model call. It requires consent before changing the dish.
 The controller applies validated quantity and limits, then requests a
 preview. Only the controller can perform checkout, budget or cancellation
 approvals. The model has no SQL interface. Each turn allows up to eight MCP
@@ -334,11 +439,11 @@ $preview | Select-Object items,total,eta_minutes,requires_extra_approval,expires
   `POST /api/orders/place`. The server checks ownership, expiry, versions,
   constraints, current dish data and total under locks. It consumes the ID,
   snapshots the order and resets the cart in one transaction. An API caller's
-  acknowledgement cannot independently prove human intent. Genie will enforce
-  separate user turns in Phase 3.
+  acknowledgement cannot independently prove human intent. Genie enforces
+  separate user turns.
 - `GET /api/orders` and `GET /api/orders/{order_id}` use an accelerated clock.
   Status advances from PLACED to ACCEPTED, PREPARING, OUT_FOR_DELIVERY and
   DELIVERED at 8, 18, 35 and 60 seconds respectively.
   `POST /api/orders/{order_id}/cancel` accepts only the first two stages.
 
-Public HTTPS verification and scored agent evaluation results are pending.
+Public HTTPS verification is pending.

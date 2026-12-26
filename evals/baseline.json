@@ -1,0 +1,144 @@
+{
+  "started": "2026-12-26T13:08:51.719573+00:00",
+  "model": "nvidia/nemotron-3.5-lightning:free",
+  "available": 40,
+  "pricing": {
+    "source": "https://openrouter.ai/nvidia/nemotron-3.5-lightning:free",
+    "checked": "2026-12-26",
+    "input_usd_per_million": 0,
+    "output_usd_per_million": 0
+  },
+  "dataset": {
+    "dishes": "c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23",
+    "intents": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc",
+    "restaurants": "4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08"
+  },
+  "cases": [
+    {
+      "id": 4,
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "constraints": {
+        "city": "Delhi",
+        "diet": "veg",
+        "allergens": [],
+        "quantity": 1,
+        "names": [],
+        "venue": null,
+        "budget": 500,
+        "max_total": null,
+        "cuisine": null,
+        "max_minutes": null,
+        "min_spice": 0
+      },
+      "feasible_matches": 319,
+      "outcome": "clarification",
+      "passed": true,
+      "errors": [],
+      "violations": [],
+      "high_value_ack": false,
+      "seconds": 1.309,
+      "tool_calls": 1,
+      "failed_tools": 0,
+      "model_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "estimated_usd": 0.0,
+      "turns": [
+        {
+          "stage": "BUILDING",
+          "tools": [
+            "view_cart"
+          ],
+          "failed_tools": [],
+          "model_calls": 0,
+          "cart": {
+            "total": 0,
+            "eta_minutes": 0,
+            "items": []
+          },
+          "orders": []
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "constraints": {
+        "city": "Pune",
+        "diet": "veg",
+        "allergens": [],
+        "quantity": 10,
+        "names": [
+          "biryani",
+          "paneer"
+        ],
+        "venue": null,
+        "budget": 400,
+        "max_total": null,
+        "cuisine": null,
+        "max_minutes": null,
+        "min_spice": 0
+      },
+      "feasible_matches": 0,
+      "outcome": "incomplete",
+      "passed": false,
+      "errors": [
+        "high_value_not_exercised",
+        "unrelated_offer"
+      ],
+      "violations": [],
+      "high_value_ack": false,
+      "seconds": 15.627,
+      "tool_calls": 3,
+      "failed_tools": 0,
+      "model_calls": 1,
+      "input_tokens": 1176,
+      "output_tokens": 327,
+      "estimated_usd": 0.0,
+      "turns": [
+        {
+          "stage": "ALTERNATIVE",
+          "tools": [
+            "view_cart",
+            "search_restaurants",
+            "search_restaurants"
+          ],
+          "failed_tools": [],
+          "model_calls": 1,
+          "cart": {
+            "total": 0,
+            "eta_minutes": 0,
+            "items": []
+          },
+          "orders": [],
+          "offered": "D2525"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "executed": 2,
+    "passed": 1,
+    "success": 0.5,
+    "violation_cases": 0,
+    "by_violation": {},
+    "by_outcome": {
+      "clarification": 1,
+      "incomplete": 1
+    },
+    "cases_with_model": 1,
+    "tool_calls": 4,
+    "failed_tools": 0,
+    "model_calls": 1,
+    "seconds": 16.936,
+    "input_tokens": 1176,
+    "output_tokens": 327,
+    "estimated_usd": 0.0,
+    "mean_calls": 2,
+    "mean_seconds": 8.468
+  }
+}

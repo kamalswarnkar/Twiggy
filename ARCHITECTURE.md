@@ -147,4 +147,12 @@ React/Vite responsive original design, dark or light theme; chat history, sugges
 Backend Render or another available persistent HTTPS host; React Vercel or serve compiled frontend from backend to minimize setup. PostgreSQL Neon connection string with TLS, CORS explicit frontend origin, restricted request sizes/rate limits, secrets injected on server only. No real payment. Env: DATABASE_URL, JWT_SECRET, LLM_PROVIDER, LLM_MODEL, LLM_API_KEY, MCP_BASE_URL, FRONTEND_ORIGIN, EVAL_ENDPOINT_ENABLED=true (competition), optional simulation settings. Do not put private keys in VITE_* env. Health check DB readiness, startup seed/migrations idempotent, restart test. Verify external /mcp from a real MCP client, with actual bearer token and public HTTPS URL; document curl for test token, exact client setup tested (Inspector/Python SDK etc.), REST/agent run commands. No assumption hosted ChatGPT/Claude accepts raw bearer without OAuth; real working Inspector is sufficient per brief.
 
 ## 11. Evaluation
+Phase 5 implementation note — A parsed order uses controller-initiated MCP
+search followed by a model tool call for an eligible choice. Browse and
+cuisine requests keep model-initiated search. This avoids spending a second
+provider request just to restate filters the controller already knows.
+At the start of the local evaluation only 33 free requests remained for 40
+cases. Clarifications, explicit approvals and no-match handling can complete
+without inference. Reports count model calls separately from MCP calls.
+
 Use supplied intents.json without rewriting. Run fresh eval token per case; actual Genie /api/chat (LLM + MCP), inspect persisted cart/preview/orders; send scripted affirmative follow-up only after expected preview, with separate high-value ack when appropriate. Score initial behavior then subsequent flow, never count auto-order as success. Measure all 40 if budget/time allow, minimum 25. Record ID, expected keys, pass/fail reason, normalized constraints, tool calls, latency measured wall-clock, provider usage, estimated INR or USD from verified pricing with date; unavailable usage/cost marked null, not zero. Full run and failures in README, redact tokens. Separate deterministic security suite and genuine LLM eval; no mocked provider metrics in live report. Use configurable provider prices from official current data. See TASKS.md for required cases.

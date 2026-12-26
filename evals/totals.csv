@@ -1,0 +1,3 @@
+report,executed,passed,success,violation_cases,by_violation,by_outcome,cases_with_model,tool_calls,failed_tools,model_calls,seconds,input_tokens,output_tokens,estimated_usd,mean_calls,mean_seconds
+baseline,2,1,0.5,0,{},"{""clarification"": 1, ""incomplete"": 1}",1,4,0,1,16.936,1176,327,0.0,2,8.468
+live,40,40,1.0,0,{},"{""exact_order"": 17, ""alternative_order"": 10, ""clarification"": 6, ""no_match"": 7}",25,190,1,27,259.261,29857,8268,0.0,4.75,6.4815249999999995

@@ -1,0 +1,20 @@
+# Local environment settings
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*~
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local IDE state
+.idea/
+.vs/
+*.code-workspace

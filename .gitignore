@@ -18,3 +18,15 @@ Desktop.ini
 .idea/
 .vs/
 *.code-workspace
+
+# Local builds, caches and credentials
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+node_modules/
+dist/
+*.tsbuildinfo
+*.pem
+*.key

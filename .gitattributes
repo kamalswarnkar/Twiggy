@@ -1,0 +1,2 @@
+# Keep the supplied files byte-for-byte intact on all platforms.
+dataset/** -text

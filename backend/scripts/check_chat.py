@@ -1,4 +1,5 @@
-"""Live local smoke. Sends synthetic prompts, places at most one simulated order."""
+"""Live smoke. Sends synthetic prompts, places at most one simulated order."""
+import argparse
 import asyncio
 import json
 import sys
@@ -28,12 +29,12 @@ def values(events, event):
     return [data for name, data in events if name == event]
 
 
-async def smoke():
-    first, second = await eval_token(BASE), await eval_token(BASE)
+async def smoke(base_url=BASE):
+    first, second = await eval_token(base_url), await eval_token(base_url)
     async with (
-        httpx.AsyncClient(base_url=BASE, headers={"Authorization": "Bearer " + first},
+        httpx.AsyncClient(base_url=base_url, headers={"Authorization": "Bearer " + first},
                           timeout=110, trust_env=False) as a,
-        httpx.AsyncClient(base_url=BASE, headers={"Authorization": "Bearer " + second},
+        httpx.AsyncClient(base_url=base_url, headers={"Authorization": "Bearer " + second},
                           timeout=110, trust_env=False) as b,
     ):
         for prompt in ("Something nice", "Make it two"):
@@ -72,4 +73,10 @@ async def smoke():
 
 
 if __name__ == "__main__":
-    asyncio.run(smoke())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", default=BASE)
+    base = parser.parse_args().base_url.rstrip("/")
+    url = httpx.URL(base)
+    if url.scheme != "https" and url.host not in {"127.0.0.1", "localhost", "::1"}:
+        parser.error("Use HTTPS outside localhost")
+    asyncio.run(smoke(base))

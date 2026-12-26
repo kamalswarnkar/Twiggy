@@ -16,7 +16,7 @@ PROFILE = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget"
 
 
 async def eval_token(base_url, **overrides):
-    async with httpx.AsyncClient(trust_env=False) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
         response = await client.post(base_url + "/api/eval/token", json=PROFILE | overrides)
         response.raise_for_status()
         body = response.json()

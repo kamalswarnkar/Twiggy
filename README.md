@@ -2,10 +2,98 @@
 
 India AI Open, Round 2 · Simulated food ordering in six Indian cities.
 
-**Phase 5** connects a responsive React ordering UI to Genie, authenticated
-REST, Streamable HTTP MCP and PostgreSQL. Explore REST at
-[FastAPI docs](http://127.0.0.1:8000/docs). Local evaluation evidence is in
-[evals](evals). Public deployment is pending. See [TASKS.md](TASKS.md).
+[Open Twiggy Genie](https://twiggy-genie-pi-fawn.vercel.app/) ·
+[REST docs](https://twiggy-genie-pi-fawn.vercel.app/docs) ·
+[Database health](https://twiggy-genie-pi-fawn.vercel.app/healthz) ·
+[Evaluation evidence](evals/) · [Progress](TASKS.md)
+
+React sends chat turns to FastAPI and reads streamed events. Genie uses
+the official Python MCP client over HTTPS with the caller's bearer token.
+External clients use the same tools. REST and MCP share the Python services
+that enforce restrictions and commit orders in PostgreSQL. The model can
+propose dishes but has no database credentials or checkout authority.
+Use synthetic account details only. All orders are simulated.
+
+## Try the public MCP server
+
+Use **Streamable HTTP** at `https://twiggy-genie-pi-fawn.vercel.app/mcp`
+with no trailing slash. An unauthenticated request returns 401. To obtain a
+fresh isolated evaluation identity in a POSIX shell, run the following.
+
+```sh
+BASE=https://twiggy-genie-pi-fawn.vercel.app
+TOKEN=$(curl -fsS -X POST "$BASE/api/eval/token" \
+  -H 'Content-Type: application/json' \
+  --data '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+curl -fsS "$BASE/api/profile" -H "Authorization: Bearer $TOKEN"
+```
+
+Use the value of `TOKEN` in the client's `Authorization: Bearer <token>`
+header on every request. Keep it private and run `unset TOKEN` when done.
+For a tested client, install the Python dependencies below, enter `backend/`
+and run the following. The script obtains its own token. It requires no
+local database, provider key or account.
+
+```sh
+python -m scripts.check_mcp --base-url https://twiggy-genie-pi-fawn.vercel.app
+```
+
+On 26 December 2026, the official SDK initialized without redirects,
+discovered [13 typed tools](#discoverable-tools), placed a simulated ₹343
+order, tracked it and cancelled it. The public browser and live chat tests
+also completed a vegetarian, peanut-excluding order after a cart edit.
+The [40-case evaluation](#phase-5--local-evaluation-results) was run locally.
+
+## Reproduce the free deployment
+
+The live site uses one [Vercel Hobby](https://vercel.com/docs/plans/hobby)
+project for the static UI and [FastAPI](https://vercel.com/docs/frameworks/backend/fastapi)
+and [Neon Free](https://neon.com/pricing) PostgreSQL 17, both in Singapore.
+The CLI deploy is independent of Git. Use the stable production URL for
+both the browser and MCP.
+
+1. Install the backend dependencies as below. Create a dedicated database.
+   In a temporary shell, supply its direct TLS connection string as
+   `DATABASE_URL` through a secret manager. From `backend/` run
+   `python -m app.dataset` then `python -m app.seed`. A second seed verified
+   the same 120 restaurants and 3,000 dishes. Close that shell before
+   running local tests. Production does no seeding on cold starts.
+2. Create a Vercel project with system environment variables exposed.
+   Set three sensitive production variables in project settings. Use the
+   pooled TLS connection string for `DATABASE_URL`, a new stable random
+   value of at least 32 characters for `JWT_SECRET` and an OpenRouter key
+   for `LLM_API_KEY`. Keep secrets out of client builds. See [.env.example](.env.example)
+   for the default model and local settings.
+3. Sign in to the Vercel CLI and set `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`
+   in the deployment shell for that project. With the Python environment
+   active, run these commands from the repository root.
+
+```sh
+npm ci --prefix frontend
+npm run build --prefix frontend
+cd backend
+python -m scripts.package_web
+```
+
+4. Enter the temporary directory printed by the script and run
+   `vercel deploy --prod --yes`. The bundle contains only the Python app,
+   dependencies manifest, deployment configuration and compiled web assets.
+   [The entry point](deployment/main.py) derives CORS, MCP host and self-call
+   URL from `VERCEL_PROJECT_PRODUCTION_URL`. This prevents incoming Host
+   headers from choosing where Genie sends credentials.
+5. Check `/healthz` and run the public MCP command above against your origin.
+   From `backend/`, run `python -m scripts.check_deployment --base-url https://YOUR-HOST --pause-for-redeploy`.
+   At the prompt, run `vercel deploy --prod --yes --force` from the bundle in
+   another configured shell. Wait for the stable URL to switch before resuming.
+   The test checks account, cart, chat and order persistence. Omit the pause
+   for a single-deployment check. `python -m scripts.check_chat --base-url https://YOUR-HOST`
+   additionally uses live model quota. These checks create synthetic records.
+
+Free compute can introduce cold starts. The application throttle is per
+process. [Provider limits](https://openrouter.ai/docs/api/reference/limits)
+can interrupt new recommendations. Direct MCP calls, cart edits and
+confirmation of an existing preview work without model inference.
 
 ## Run locally
 
@@ -146,8 +234,8 @@ npm run preview --prefix frontend -- --host 127.0.0.1 --port 4173 --strictPort
 Open [Twiggy Genie](http://127.0.0.1:4173). Vite dev and preview proxy
 `/api` and `/healthz` to `http://127.0.0.1:8000`. To change that origin, set
 `TWIGGY_API_ORIGIN` in the shell or `frontend/.env.local` and restart Vite.
-Static hosting will need equivalent same-origin routing with SSE buffering
-disabled. Keep provider credentials on the backend.
+The public deployment serves static content and streamed API responses
+at one origin. Keep provider credentials on the backend.
 
 1. Choose **Spicy & quick** and send. Create a test account in Bengaluru
    with a sample address, Vegetarian diet and peanut exclusion. Review the
@@ -196,8 +284,8 @@ at 127.0.0.1:55432. To run the API directly, stop the API container with
 `python -m app.seed` followed by `python -m uvicorn app.main:app --reload`.
 The local password comes from the root `.env`. A configured `DATABASE_URL`
 overrides local settings for direct API and seed commands. Use only a
-dedicated PostgreSQL database. Hosted deployments should inject a TLS-enabled
-URL and `PORT` at runtime. Compose deliberately uses its own local database.
+dedicated PostgreSQL database. Vercel manages the ASGI listener.
+Compose deliberately uses its own local database.
 
 ## What the checks establish
 
@@ -315,13 +403,14 @@ connects to **http://127.0.0.1:8000/mcp** with the returned bearer, initializes
 an official Python SDK `ClientSession` and calls `tools/list`. It exercises
 all eight mandatory tools and places and cancels one simulated order. It
 does not print tokens, confirmation IDs or order IDs. Use `--base-url` with
-the server's HTTPS origin (without `/mcp`) for a future deployment.
+the server's HTTPS origin (without `/mcp`) for the public deployment.
 
 Local Docker verification used `mcp==1.30.0`, `httpx==0.29.0`, Streamable
 HTTP and protocol `2025-11-25`. The client discovered 13 typed tools and
 completed the R001 / D0001 flow at INR 343, from PLACED to CANCELLED.
 The tests start a separate Uvicorn server on a loopback socket with an
-isolated database schema. No hosted assistant or public URL was tested.
+isolated database schema. Public HTTPS checks used the SDK directly.
+Hosted third-party assistants were not tested.
 
 ### Client configuration
 
@@ -445,5 +534,3 @@ $preview | Select-Object items,total,eta_minutes,requires_extra_approval,expires
   Status advances from PLACED to ACCEPTED, PREPARING, OUT_FOR_DELIVERY and
   DELIVERED at 8, 18, 35 and 60 seconds respectively.
   `POST /api/orders/{order_id}/cancel` accepts only the first two stages.
-
-Public HTTPS verification is pending.

@@ -84,10 +84,12 @@ Suggested commit: `test: evaluate real agent intents and MCP safety boundaries`.
 | Order status boundaries & cancel after delivery | Monotonic, terminal cancellation/delivery; invalid cancel rejected |
 
 ## Phase 6 — deploy and README, 12.5–14h
-- [ ] Deploy backend to available Python host; persistent DB; seed once idempotently. Deploy frontend or serve production build from backend.
-- [ ] Configure HTTPS, CORS, secret env vars, correct public MCP endpoint and LLM key; no debug/token logging. Test from outside deployment, restart persistence, exact /mcp path (no redirect).
-- [ ] README: project summary/architecture, setup, .env.example, seed, actual public URLs, obtaining eval token via curl, real client config (tested), tools, policy/confirmation explanation, evaluation reproduction and measured results, limitations.
-- [ ] Ensure repo public & created after unlock, git status clean, secrets scan, tests run, final deployment and tool checks. Verify submission requirements/deadline with organizers, submit only when developer authorizes.
+- [x] Deploy FastAPI and compiled UI on Vercel Hobby with persistent Neon Free PostgreSQL. Verify idempotent seeding.
+- [x] Configure HTTPS, CORS, sensitive production variables, stable MCP origin and LLM key. Test public /mcp without redirects and verify persistence after redeploy.
+- [x] Document architecture, setup, environment, seed, live URLs, curl, tested SDK client, tools, approval policy, evaluation reproduction, measured results and limitations.
+- [x] Verify public repository creation after unlock, run tests and external checks, review organizer requirements and deadline.
+- [x] Scan checkout, deployment bundle and a sample of runtime logs for credential patterns.
+- [ ] Confirm clean Git status after Phase 6 is authorized for commit. Keep changes local for now. Submit only on explicit authorization.
 **Gate:** evaluator can use public URL and fresh token without private credentials; clean-checkout instructions verified.
 Suggested commit: `docs: document deployment, MCP client usage and measured evaluations`.
 
@@ -118,8 +120,49 @@ Suggested commit: `docs: document deployment, MCP client usage and measured eval
 | 2 | MCP gate passed, pushed to dev | `python -m scripts.check_mcp`, six SDK tests and 24 total tests passed. Commit 428bd91 verified on origin/dev. | External HTTPS verification pending deployment. |
 | 3 | Local chat gate passed, pushed to dev | From backend: `python -m scripts.check_chat` twice with live provider, `python -m pytest -q --tb=short` (33 passed in 65.44s). Commit 8be9d40 verified on origin/dev. | Local only. Model choices vary. |
 | 4 | Local UI gate passed, pushed to dev | Production build and browser walkthrough, 3 frontend tests and 34 backend tests passed. Commit 553c70a verified on origin/dev. | Vite warns about two lucide-react module directives. |
-| 5 | Local evaluation and security gate passed, uncommitted | 40/40 local rubric, 25 cases used live inference. Offline report audit and 43 backend tests passed. | Public HTTPS and organizer tests remain unverified. |
-| 6–8 | Pending | Local evidence only | Next is deployment with authorization. |
+| 5 | Evaluation and security gate passed, pushed to dev | 40/40 local rubric, 25 cases used live inference. Offline report audit and 43 backend tests passed. Commit b6d5549 verified on origin/dev. | Organizer tests are unavailable. |
+| 6 | Live on free infrastructure, changes uncommitted | [Public app](https://twiggy-genie-pi-fawn.vercel.app/), SDK, browser, provider, persistence and clean environment checks below | Phase 6 Git publication and contest submission pending authorization. |
+| 7–8 | Pending | No additional bonus work in Phase 6 | Reserve time for the walkthrough. |
+
+### Phase 6 evidence · 26 December 2026
+
+- Vercel Hobby and Neon Free, Singapore. Direct TLS seed verified 120
+  restaurants and 3,000 dishes twice. Production uses a pooled TLS URL
+  and independent server secrets. No Git integration. See [reproduction
+  instructions](README.md#reproduce-the-free-deployment).
+- Fresh source export, clean Python environment, pinned install and
+  `python -m pip check` passed. From backend, `python -m app.dataset`
+  and `python -m pytest -q --tb=short` passed, 43 tests in 86.23 s
+  with local PostgreSQL. Clean npm install, 3 frontend tests and
+  production build passed. Two lucide-react directive warnings remain.
+- All public checks used `--base-url https://twiggy-genie-pi-fawn.vercel.app`.
+  `python -m scripts.check_mcp` before and after redeployment negotiated
+  2025-11-25 via SDK 1.30.0 with redirects disabled, discovered 13 typed
+  tools and verified R001 / D0001 at ₹343 through cancellation. The curl
+  eval request returned only the token field.
+- `python -m scripts.check_deployment --pause-for-redeploy` checked CORS,
+  auth, allergen, diet, closure, two identities, ₹2,058 approval and
+  cross-user rejection. Forced a fresh production deployment while paused.
+  Prior token, login, profile, cart, chat history and order survived.
+- `python -m scripts.check_chat` used OpenRouter and remote MCP. D2707
+  cost ₹92 with ETA 22 minutes. Quantity two cost ₹184. Checked approval,
+  replay rejection, cancellation and isolation. A separate public browser
+  signup and live “Spicy & quick” turn showed four tool calls, a quantity
+  edit invalidating approval, a fresh preview, confirmation, tracking,
+  cancellation and sign-out. No browser console errors or warnings.
+  These checks are separate from the Phase 5 benchmark.
+- Public root, docs, OpenAPI and readiness returned 200. Unauthorized
+  profile and MCP returned 401. The environment file and requirements
+  manifest returned 404. No credential patterns matched in 77 checkout
+  files, 44 deployment files or a sample of 50 recent Vercel log records.
+  The free model had 3 of 50 daily
+  requests left at the last check. No further benchmark rerun.
+- GitHub reports a public repo created 26 Dec, after 21 Dec unlock.
+  The default branch remains main. The implementation is on dev.
+  [Organizer rules](https://acciojob.com/aiopen/rules) specify 26 Dec
+  at 11:59 PM IST for the repo, live link and three lines describing
+  the build. Keep the link live through 31 Jan. The 15–20 minute
+  walkthrough has one attempt after submission. No submission made.
 
 ### Phase 5 evidence
 
@@ -250,6 +293,8 @@ eggetarian tests. These counts describe inputs only.
 ## Failure journal (fill with real failures)
 | Case/test | Actual failure | Root cause | Change / commit | Rerun outcome |
 |---|---|---|---|---|
+| Phase 6 cloud access | CLI authorization expired | Initial sign-in sessions were no longer valid | Refreshed sign-in with the developer | Free projects provisioned and public HTTPS tests passed |
+| Phase 6 clean install | Initial verification used the existing local environment | Temporary checkout path was expanded incorrectly | Guarded the checkout path and verified the new environment before rerunning | Fresh dependencies passed pip check and 43 backend tests |
 | Phase 0 provider smoke | google/gemma-4-31b-it:free returned HTTP 429 | Rate limit, exact quota unknown | Selected nvidia/nemotron-3.5-lightning:free | Returned expected probe, call ID and arguments. No agent evaluation. |
 | Phase 0 database boot | Docker engine unavailable, then sandbox connection timed out | Desktop was stopped and sandbox DB access failed | Started Docker Desktop and reran with local connection access | Seed and PostgreSQL tests passed |
 | Phase 0 HTTP tests | Passing tests emitted a Starlette TestClient deprecation warning | Deprecated httpx integration | Used HTTPX ASGITransport and explicit lifespan | 4 passed without warnings |

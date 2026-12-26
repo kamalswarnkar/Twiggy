@@ -2,9 +2,9 @@
 
 India AI Open, Round 2 · Simulated food ordering in six Indian cities.
 
-**Phase 1** provides the authenticated commerce REST API, a verified PostgreSQL
-catalogue and a React status page. Explore the running API at
-[FastAPI docs](http://127.0.0.1:8000/docs). MCP, Genie chat, ordering UI and
+**Phase 2** provides authenticated REST and Streamable HTTP MCP interfaces,
+a verified PostgreSQL catalogue and a React status page. Explore REST at
+[FastAPI docs](http://127.0.0.1:8000/docs). Genie chat, ordering UI and
 agent evaluations are pending. See [TASKS.md](TASKS.md).
 
 ## Run locally
@@ -75,6 +75,71 @@ URL and `PORT` at runtime. Compose deliberately uses its own local database.
   This sends a synthetic prompt to a configurable OpenRouter `:free` model
   and checks one tool call. Free routes can rate-limit. No LLM key is
   needed to start the foundation. Never place keys in frontend variables.
+
+## Phase 2 walkthrough · real MCP client
+
+Start Compose and install the backend dependencies as above. From `backend/`
+with the virtual environment activated, run
+
+```sh
+python -m scripts.check_mcp
+python -m pytest -q tests/test_mcp.py
+```
+
+The first command creates a fresh test user with `POST /api/eval/token`,
+connects to **http://127.0.0.1:8000/mcp** with the returned bearer, initializes
+an official Python SDK `ClientSession` and calls `tools/list`. It exercises
+all eight mandatory tools and places and cancels one simulated order. It
+does not print tokens, confirmation IDs or order IDs. Use `--base-url` with
+the server's HTTPS origin (without `/mcp`) for a future deployment.
+
+Local Docker verification used `mcp==1.30.0`, `httpx==0.29.0`, Streamable
+HTTP and protocol `2025-11-25`. The client discovered 13 typed tools and
+completed the R001 / D0001 flow at INR 343, from PLACED to CANCELLED.
+The tests start a separate Uvicorn server on a loopback socket with an
+isolated database schema. No hosted assistant or public URL was tested.
+
+### Client configuration
+
+Use Streamable HTTP, exact path `/mcp`, and `Authorization: Bearer <token>`
+on every request, including initialization and discovery. The SDK handles
+the JSON-RPC protocol and HTTP negotiation. The server is stateless at the
+transport layer. The same token resumes the user's database-backed cart.
+Missing, expired and invalid credentials return HTTP 401. The request body
+limit is 64 KiB. For hosting, set `MCP_ALLOWED_HOSTS` to comma-separated
+Host values, including ports when applicable, and `MCP_ALLOWED_ORIGINS` to
+trusted browser origins with scheme. A non-browser client can omit Origin.
+Keep localhost entries if the backend will also use a local client.
+
+### Discoverable tools
+
+All input objects reject unknown fields. Identity and prices are server-owned.
+Read `tools/list` for full JSON schemas. Successful results have top-level
+fields in `structuredContent` and JSON text for text clients. Check `isError`
+first. Tool failures return `code` and `message`, for example
+`ALLERGEN_CONFLICT`, `BUDGET_EXCEEDED` or `CONFIRMATION_EXPIRED`.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| search_restaurants | Optional filters listed below, default limit 10 | restaurants, matched_dishes, count |
+| get_menu | restaurant_id, optional filters, default limit 25 | restaurant metadata, dishes, count |
+| add_to_cart | dish_id, quantity (default 1), optional max_total, max_eta_minutes, diet, allergens | Updated cart |
+| view_cart | None | Items, total, ETA, constraints and version |
+| preview_order | Optional high_value_ack (default false) | Cart, confirmation_id, expires_at, requires_extra_approval |
+| place_order | confirmation_id after approval | order_id, items, total, status, ETA and timestamps |
+| track_order | order_id | Order with current status and timeline |
+| cancel_order | order_id after cancellation approval | Order with cancellation time |
+| get_profile | None | City, diet, allergens and budget only |
+| set_order_constraints | Optional diet, allergens, max_total, max_eta_minutes, min_spice_level, max_spice_level, cuisine, budget_override, acknowledge_budget | Updated cart |
+| update_cart_item | dish_id, absolute quantity (0 removes) | Updated cart |
+| replace_cart_item | old_dish_id, new_dish_id, optional quantity | Updated cart after atomic swap |
+| clear_cart | None, only when requested | Empty cart and reset order limits |
+
+Search and menu are read-only. Pass order limits explicitly. Inline limits
+on add can only tighten existing limits and persist with the item. Use
+`set_order_constraints` for explicit changes. The checkout approval sequence
+and safety rules below apply to both interfaces. A preview ID alone cannot
+prove that an external human approved the order.
 
 ## Phase 1 walkthrough
 

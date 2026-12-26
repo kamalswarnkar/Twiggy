@@ -144,6 +144,18 @@ class Commerce:
         return cart
 
     def add(self, item):
+        # Inline restrictions can only tighten the current order. They persist
+        # together with the item after the projected cart passes every check.
+        limits = self.constraints
+        for field in ("max_total", "max_eta_minutes"):
+            proposed = getattr(item, field)
+            current = getattr(limits, field)
+            if proposed is not None and (current is None or proposed < current):
+                setattr(limits, field, proposed)
+        limits.allergens = sorted(set(limits.allergens).union(item.allergens))
+        diets = ("jain", "veg", "eggetarian", "nonveg")
+        if item.diet and (not limits.diet or diets.index(item.diet) < diets.index(limits.diet)):
+            limits.diet = item.diet
         quantities = self.quantities()
         quantities[item.dish_id] = quantities.get(item.dish_id, 0) + item.quantity
         return self._save(quantities)

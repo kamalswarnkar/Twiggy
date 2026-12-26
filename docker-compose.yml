@@ -21,6 +21,8 @@ services:
       POSTGRES_HOST: db
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       EVAL_ENDPOINT_ENABLED: ${EVAL_ENDPOINT_ENABLED:-true}
+      MCP_ALLOWED_HOSTS: "${MCP_ALLOWED_HOSTS:-127.0.0.1:*,localhost:*,[::1]:*,localhost,127.0.0.1}"
+      MCP_ALLOWED_ORIGINS: "${MCP_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}"
       POSTGRES_PORT: "5432"
     ports:
       - "127.0.0.1:8000:8000"

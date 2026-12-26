@@ -10,6 +10,7 @@ from .db import dishes, make_engine, restaurants
 from .api import Throttle, router
 from .config import Settings
 from .errors import Problem
+from .mcp_server import MCPTransport, make_manager
 
 
 @asynccontextmanager
@@ -20,15 +21,18 @@ async def lifespan(app: FastAPI):
     app.state.secret = settings.jwt_secret.get_secret_value()
     app.state.eval_enabled = settings.eval_endpoint_enabled
     app.state.throttle = Throttle()
+    app.state.mcp = make_manager(settings)
     app.state.engine = make_engine()
     try:
-        yield
+        async with app.state.mcp.run():
+            yield
     finally:
         app.state.engine.dispose()
 
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.include_router(router)
+app.add_route("/mcp", MCPTransport(), methods=["POST", "GET", "DELETE"])
 
 
 @app.exception_handler(Problem)

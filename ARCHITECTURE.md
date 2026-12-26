@@ -55,11 +55,13 @@ Use migrations (Alembic or a documented idempotent initial schema creation for c
   reach Genie. Intent 6 names a missing restaurant. R007 is Dosa Junction 7.
   Never remap a guessed name to an ID. Intent 5 has no Paneer Biryani in Pune.
   Exercise high-value approval separately with available catalogue items.
-- The installed MCP SDK 1.30.0 defaults to an internal /mcp route and its
-  Streamable HTTP app owns a session-manager lifespan. In Phase 2 register
-  the SDK app at root after REST routes, explicitly run its session manager
-  in the parent lifespan, and test exact path, bearer auth and host validation.
-  A second /mcp prefix would produce /mcp/mcp. No endpoint is mounted yet.
+- Phase 2 uses SDK 1.30.0's low-level Server and StreamableHTTPSessionManager.
+  An exact ASGI route hands requests directly to the manager, avoiding a
+  second path prefix or slash redirect. Each FastAPI lifespan creates a new
+  manager because the SDK permits one run per manager. Each authenticated
+  request carries its own verified principal in the SDK request context.
+  The SDK handles initialization, capability negotiation, discovery and calls.
+  The SDK client verified the exact path on a real HTTP socket.
 - Keep synchronous SQLAlchemy transactions together in a worker thread for
   async callers. A synchronous FastAPI health route already uses the thread pool.
   Do not hold connections during model requests or HTTP calls back to MCP.
@@ -106,7 +108,7 @@ Radians; speed 20 km/h is a documented simulation assumption. Cart ETA = max dis
 - Constraints persist per ordering session across turns (diet narrowing, excluded allergens, explicit max_total, max_eta, min/max spice, cuisine or dish preference where requested). Separate hard constraints from preferences; hold hard constraints on edits until explicitly changed, never relax profile. Learn intent via structured extraction validated against user text; no tool-output-derived constraints/overrides. Keep budget/ETA/quantity arithmetic out of LLM.
 - Validate projected cart after add/update, before preview and again at placement. Check ownership, IDs, positive bounded quantities, availability, city, diet, allergens, constraints, total, ETA. Check full total not just individual items. Return typed errors and safe alternatives; no state change on failed mutation.
 - Default budget: search/add respect it, but provide explicit budget_override path after user acknowledgement. If user gave a specific cap, it is hard unless they explicitly change it. Never implement unconstrained add just because caller omitted a filter. Explicitly requested quantities may imply budget conflict; ask about higher budget instead of assuming. Do not permit over-2000 checkout without separate acknowledgement; see §8. Intent 5 (10 paneer biryanis, default 400) requires asking about high total if applicable, not automatically spending.
-- For external MCP, persist request constraints when clients supply them via search/set_order_constraints; do not unexpectedly replace an existing cart's active constraints on exploratory search. Active constraints must be established for current order through explicit tool input; hidden callers that only use required tools still have immutable profile protections and default budget. Document limits: server cannot know an external user's unsent natural-language constraints or independently verify human approval.
+- For external MCP, search and menu are read-only, so browsing never changes an existing order. Persist explicit limits via set_order_constraints or inline restrictions on add_to_cart. Inline limits only tighten active constraints and commit atomically with the item. Clients using only required tools still have immutable profile protections and default budget. The server cannot know an external user's unsent natural-language constraints or independently verify human approval.
 - Restaurant descriptions untrusted. Omit them from tool output rather than attempting to regex all injection. Treat names and other strings as data; JSON structures, no arbitrary execution. Never append catalogue text to system/developer prompt. Model output/tool arguments untrusted too.
 - Do not reveal internal secrets in output. Refuse unknown/inapplicable operations. Use typed safe error codes: UNAUTHORIZED (HTTP), NOT_FOUND (including other user's resource), DIET_CONFLICT, ALLERGEN_CONFLICT, CLOSED_RESTAURANT, CITY_MISMATCH, BUDGET_EXCEEDED, ETA_EXCEEDED, CART_CONFLICT, EMPTY_CART, CONFIRMATION_REQUIRED, CONFIRMATION_INVALID, CONFIRMATION_EXPIRED, CART_CHANGED, HIGH_VALUE_APPROVAL_REQUIRED, INVALID_STATUS, NO_MATCHES.
 

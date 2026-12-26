@@ -148,6 +148,10 @@ class Filters(Input):
 class Add(Input):
     dish_id: DishID
     quantity: Quantity = 1
+    max_total: Money | None = None
+    max_eta_minutes: Annotated[int, Field(strict=True, gt=0, le=1440)] | None = None
+    allergens: list[Allergen] = Field(default_factory=list)
+    diet: Diet | None = None
 
 
 class Update(Input):

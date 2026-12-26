@@ -20,11 +20,11 @@ All tasks initially unchecked. Times are suggested work windows, not deadlines p
 Suggested commit: `feat: implement authenticated commerce and transactional checkout`.
 
 ## Phase 2 — mandatory MCP, 3.5–5h
-- [ ] Use official Python SDK (verify version APIs). Mount Streamable HTTP at exact /mcp; configure lifespan, per-request bearer auth, typed schemas.
-- [ ] Eight required tools implemented using shared service layer; extra tools for get_profile, constraints and cart edits where needed. No user_id tool argument. Document schemas.
-- [ ] Call required eval-token endpoint with real profile; initialize real MCP client using bearer; tools/list includes all eight; call get_menu with original ID and test known dish IDs within allowed profile.
-- [ ] Verify invalid/missing token, two-user isolation, direct place without preview, expired/reused IDs, profile/cart changes, high-value direct call rejection.
-- [ ] Run real MCP Inspector or SDK client over HTTP, capture evidence and record tested config. Avoid claiming protocol success from REST tests.
+- [x] Official Python SDK 1.30.0, exact /mcp Streamable HTTP, lifespan, per-request bearer auth and typed schemas.
+- [x] Eight required tools plus five helpers using shared services. No user_id input. Schemas and arguments documented in README.
+- [x] Fresh /api/eval/token profile, real authenticated SDK initialization, discovery of all eight required tools, R001 menu and D0001 checkout.
+- [x] Verified missing/invalid/expired bearer, cross-user isolation, missing/invalid/expired/reused confirmation, profile/cart/constraint invalidation and high-value approval.
+- [x] SDK client over local HTTP against Docker and disposable Uvicorn servers. Recorded commands, protocol and results below.
 **Gate:** real authenticated MCP client can search, add, preview, place, track and cancel with valid inputs and reject traps.
 Suggested commit: `feat: expose secure streamable HTTP MCP commerce tools`.
 
@@ -114,8 +114,23 @@ Suggested commit: `docs: document deployment, MCP client usage and measured eval
 | Phase | Status | Evidence / commands | Risks / next step |
 |---|---|---|---|
 | 0 | Local gate passed | From backend: `python -m app.dataset`, `python -m app.seed`, `python -m pytest -q` (4 passed), `python -m scripts.check_provider` (single synthetic tool call). Docker Compose boot, GET /healthz 200 directly and via Vite, pip check and npm build passed. | Check official unlock timing. No public deployment or live agent eval. |
-| 1 | Local REST gate passed | From backend: `python -m pytest -q --tb=short` (18 passed). Docker API rebuilt, local HTTP smoke passed. | Phase 1 local only. MCP transport and real client tests pending. |
-| 2–8 | Pending | No MCP or agent evaluation claims | Next is authenticated Streamable HTTP on /mcp. |
+| 1 | REST gate passed, pushed to dev | 18 tests and local HTTP smoke passed. Commit 3969375 verified on origin/dev. | REST regressions included in Phase 2. |
+| 2 | Local MCP gate passed | From backend: `python -m scripts.check_mcp`, `python -m pytest -q --tb=short tests/test_mcp.py -x` (6 passed), `python -m pytest -q --tb=short` (24 passed). | Local changes only. External HTTPS verification pending deployment. |
+| 3–8 | Pending | No agent evaluation claims | Next is Genie using this same MCP interface. |
+
+### Phase 2 evidence
+
+- Official Python SDK 1.30.0 with HTTPX 0.29.0 connected to Docker on
+  http://127.0.0.1:8000/mcp with redirects disabled. Initialization negotiated
+  protocol 2025-11-25. The client discovered 13 typed tools, searched for
+  dosa, read R001, added D0001, viewed the INR 343 cart, previewed, placed,
+  tracked PLACED and cancelled to CANCELLED. The post-checkout cart was empty.
+- Six loopback HTTP tests use real Uvicorn, SDK sessions and isolated PostgreSQL
+  schemas. They check credentials on every request, host/origin/body limits,
+  two simultaneous principals, retries with stale IDs, eligibility, injection
+  exclusion, edit persistence across connections and separate INR 2,058 approval.
+- Both test runs passed on first execution. No Phase 2 failure to record.
+  These checks do not measure hidden tests, human approval or agent performance.
 
 ### Phase 1 evidence
 

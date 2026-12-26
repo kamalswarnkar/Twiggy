@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     postgres_password: SecretStr | None = None
     jwt_secret: SecretStr | None = None
     eval_endpoint_enabled: bool = True
+    mcp_allowed_hosts: str = "127.0.0.1:*,localhost:*,[::1]:*,localhost,127.0.0.1"
+    mcp_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     llm_provider: str = "openrouter"
     llm_model: str = "nvidia/nemotron-3.5-lightning:free"
     llm_api_key: SecretStr | None = None

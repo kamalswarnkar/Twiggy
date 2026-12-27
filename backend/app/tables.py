@@ -76,7 +76,6 @@ conversations = Table(
     Column("user_id", ForeignKey("users.id"), primary_key=True),
     Column("messages", JSONB, nullable=False, default=list),
     Column("pending", Text),  # encrypted, never returned by history
-    Column("order_id", ForeignKey("orders.id")),
     Column("turn_id", Uuid),
     Column("busy_until", timestamp),
 )

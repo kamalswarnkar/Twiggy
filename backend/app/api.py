@@ -25,14 +25,16 @@ bearer = HTTPBearer(auto_error=False)
 
 
 class Throttle:
-    """Single-process guard for public account routes, keyed by direct peer."""
+    """Single-process guard for public routes and inference, keyed by client address."""
 
-    def __init__(self):
+    def __init__(self, header=""):
+        self.header = header
         self.requests = defaultdict(deque)
         self.lock = Lock()
 
     def check(self, request, limit):
-        key = (request.client.host if request.client else "unknown", request.url.path)
+        peer = request.client.host if request.client else "unknown"
+        key = (self.header and request.headers.get(self.header) or peer, request.url.path)
         with self.lock:
             cutoff = monotonic() - 60
             if len(self.requests) >= 1024:

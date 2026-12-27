@@ -19,28 +19,26 @@ The agent performs actual MCP tool discovery/calls via SDK client against the lo
 ## 2. Layout
 ```text
 twiggy-genie/
-  AGENTS.md REQUIREMENTS.md ARCHITECTURE.md TASKS.md README.md
+  REQUIREMENTS.md ARCHITECTURE.md README.md
   .env.example .gitignore
   backend/
-    pyproject.toml (or requirements.txt)
+    requirements.txt requirements-dev.txt
     app/
-      main.py config.py db.py models.py schemas.py
-      auth.py              # JWT verification, request identity
-      services/
-        catalogue.py guardrails.py cart.py orders.py
-      api/                 # REST routers
-      mcp_server.py        # thin typed tool adapters
+      main.py config.py db.py tables.py schemas.py errors.py
+      auth.py api.py chat.py mcp_server.py
+      catalogue.py guardrails.py commerce.py orders.py
+      dataset.py seed.py
       agent/
-        runner.py provider.py prompts.py state.py
-      seed.py
+        client.py intent.py planner.py provider.py runner.py state.py
+    scripts/               # SDK checks, evaluation and deployment packaging
     tests/
-  frontend/
-    src/                   # auth, profile, chat, tools, cart, tracking
-  dataset/                 # supplied files are directly under this directory
-  evals/run.py
-  evals/results/           # redacted measured reports
-  Dockerfile
-  docker-compose.yml       # if useful
+  frontend/src/            # React UI, chat, cart and tracking
+  dataset/                 # original competition files
+  evals/                   # measured reports
+  deployment/              # Vercel function entry point and routing
+  demo/                    # recording, preview and Playwright script
+  docs/engineering.md
+  Dockerfile docker-compose.yml docker-compose.local.yml
 ```
 Use migrations (Alembic or a documented idempotent initial schema creation for contest scope). Enforce foreign keys and unique constraints. SQLite is acceptable for quick local unit tests only; validate concurrency against actual PostgreSQL before submission.
 
@@ -146,7 +144,7 @@ Use provider SDK configured by LLM_PROVIDER, LLM_MODEL, LLM_API_KEY. Confirm mod
 React/Vite responsive original design, dark or light theme; chat history, suggestions, readable collapsible tool calls, current cart total/ETA and dietary tags, clear preview/confirm state, login/signup/profile, live tracking. Confirm button sends an actual user turn with approval tied to current preview. Do not promise medical allergy safety.
 Phase 6 uses one Vercel Hobby project for the React production build and FastAPI in Singapore. Neon Free PostgreSQL 17 holds all durable state. The seed runs explicitly over a direct TLS connection before deployment. Runtime queries use the pooled TLS connection. The health check verifies both catalogue counts. A forced production redeploy preserved login, cart, profile, conversation and order data.
 
-The deployment entry point derives the CORS allowlist, MCP host and HTTPS self-call URL from Vercel's production alias. Only the stable alias is supported for MCP. The backend receives DATABASE_URL, JWT_SECRET and LLM_API_KEY as sensitive production settings. Never put keys in VITE_* variables. The eval endpoint defaults to enabled. The in-memory throttle is per instance. See [deployment and external SDK checks](README.md#reproduce-the-free-deployment) for reproduction. Hosted assistant OAuth integration is untested. No real payment.
+The deployment entry point derives the MCP host, allowed origin and HTTPS self-call URL from Vercel's production alias. Only the stable alias is supported for MCP. The backend receives DATABASE_URL, JWT_SECRET and LLM_API_KEY as sensitive production settings. Never put keys in VITE_* variables. The eval endpoint defaults to enabled. The in-memory throttle is per instance. See [deployment and external SDK checks](docs/engineering.md#deployment) for reproduction. Hosted assistant OAuth integration is untested. No real payment.
 
 ## 11. Evaluation
 Phase 5 implementation note — A parsed order uses controller-initiated MCP
@@ -157,4 +155,4 @@ At the start of the local evaluation only 33 free requests remained for 40
 cases. Clarifications, explicit approvals and no-match handling can complete
 without inference. Reports count model calls separately from MCP calls.
 
-Use supplied intents.json without rewriting. Run fresh eval token per case; actual Genie /api/chat (LLM + MCP), inspect persisted cart/preview/orders; send scripted affirmative follow-up only after expected preview, with separate high-value ack when appropriate. Score initial behavior then subsequent flow, never count auto-order as success. Measure all 40 if budget/time allow, minimum 25. Record ID, expected keys, pass/fail reason, normalized constraints, tool calls, latency measured wall-clock, provider usage, estimated INR or USD from verified pricing with date; unavailable usage/cost marked null, not zero. Full run and failures in README, redact tokens. Separate deterministic security suite and genuine LLM eval; no mocked provider metrics in live report. Use configurable provider prices from official current data. See TASKS.md for required cases.
+Use supplied intents.json without rewriting. Run fresh eval token per case; actual Genie /api/chat (LLM + MCP), inspect persisted cart/preview/orders; send scripted affirmative follow-up only after expected preview, with separate high-value ack when appropriate. Score initial behavior then subsequent flow, never count auto-order as success. Measure all 40 if budget/time allow, minimum 25. Record ID, expected keys, pass/fail reason, normalized constraints, tool calls, latency measured wall-clock, provider usage, estimated INR or USD from verified pricing with date; unavailable usage/cost marked null, not zero. Full run and failures in README, redact tokens. Separate deterministic security suite and genuine LLM eval; no mocked provider metrics in live report. Use configurable provider prices from official current data. See [evaluation method](docs/engineering.md#evaluation-method) for the scoring rules.

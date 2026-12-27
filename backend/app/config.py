@@ -18,9 +18,12 @@ class Settings(BaseSettings):
     postgres_password: SecretStr | None = None
     jwt_secret: SecretStr | None = None
     eval_endpoint_enabled: bool = True
+    # Set only behind a proxy that overwrites this header. Clients can forge it otherwise.
+    client_ip_header: str = ""
     mcp_allowed_hosts: str = "127.0.0.1:*,localhost:*,[::1]:*,localhost,127.0.0.1"
     mcp_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     llm_provider: str = "openrouter"
+    ollama_on_docker_host: bool = False
     mcp_base_url: str = "http://127.0.0.1:8000/mcp"
     llm_model: str = "nvidia/nemotron-3.5-lightning:free"
     llm_api_key: SecretStr | None = None

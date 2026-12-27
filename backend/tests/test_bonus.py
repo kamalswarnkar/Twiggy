@@ -8,11 +8,41 @@ import pytest
 from app import main, orders
 from app.agent.intent import normalize_hinglish, parse
 from app.agent.planner import HINDI_INTROS
-from app.agent.provider import Failure
+from app.agent.provider import Failure, OpenRouter
+from app.config import Settings
 from scripts.check_chat import send, values
 from scripts.check_mcp import call, connect, eval_token
 
 pytestmark = pytest.mark.anyio
+
+
+@pytest.mark.parametrize("docker,host", [(True, "host.docker.internal"), (False, "127.0.0.1")])
+async def test_local_selection_never_forwards_cloud_key(monkeypatch, docker, host):
+    settings = Settings(_env_file=None, llm_provider="ollama", llm_model="llama3.2:3b",
+                        ollama_on_docker_host=docker, llm_api_key="unused-test-key")
+    schema = {"type": "object", "additionalProperties": False, "required": ["dish_id"],
+              "properties": {"dish_id": {"type": "string", "enum": ["D0001"]}}}
+    tool = {"function": {"name": "add_to_cart", "parameters": schema}}
+    reason = "stop"
+
+    async def post(self, url, *, json):
+        assert url == f"http://{host}:11434/v1/chat/completions"
+        assert "authorization" not in self.headers and "unused-test-key" not in str(json)
+        assert json["response_format"]["json_schema"]["schema"] == schema
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "choices": [{"finish_reason": reason, "message": {"content": '{"dish_id":"D0001"}'}}],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 10},
+        })
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    usage = []
+    provider = OpenRouter(settings)
+    assert await provider.choose([], tool, usage) == (None, {"dish_id": "D0001"})
+    assert usage == [{"prompt_tokens": 40, "completion_tokens": 10}]
+    reason = "length"
+    with pytest.raises(Failure) as exc:
+        await provider.choose([], tool, usage)
+    assert exc.value.code == "BAD_TOOL_CALL"
 
 
 async def buy(session, dish_id):

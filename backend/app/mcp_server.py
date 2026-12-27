@@ -125,7 +125,8 @@ TOOLS = {
         ConstraintInput, Cart, patch_constraints, write=True,
     ),
     "update_cart_item": Adapter(
-        "Set the absolute quantity of a cart dish. Zero removes that dish.",
+        "Set the absolute quantity of a cart dish. Zero removes that dish. Reductions always "
+        "succeed. Check blocked_reason for anything left that still breaks a limit.",
         EditInput, Cart, lambda s, a: s.update(a.dish_id, a.quantity, a), write=True,
     ),
     "replace_cart_item": Adapter(

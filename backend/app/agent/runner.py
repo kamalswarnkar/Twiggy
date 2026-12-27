@@ -2,9 +2,26 @@
 import re
 from datetime import UTC, datetime
 
-from .intent import HINGLISH, NO, YES, clean, normalize_hinglish, parse
+from .intent import ALLERGEN, HINGLISH, NO, YES, clean, combine, foods, normalize_hinglish, parse, safety
 from .planner import options, plan
 from .provider import Failure
+
+
+ORDINAL = re.compile(r"(?:the |option )?(first|second|third|1|2|3)(?: one)?")
+CONFLICTS = {"ALLERGEN_CONFLICT", "DIET_CONFLICT", "SPICE_CONFLICT", "ETA_EXCEEDED", "CUISINE_CONFLICT"}
+
+
+def ordinal(text):
+    match = ORDINAL.fullmatch(text)
+    return ["first", "second", "third", "1", "2", "3"].index(match[1]) % 3 if match else None
+
+
+def mentioned(items, text):
+    """Cart items matching every word the customer used that appears in any item name."""
+    words = {item["dish_id"]: set(re.findall(r"[a-z]+", item["name"].lower())) for item in items}
+    said = set(re.findall(r"[a-z]+", text)) | set(foods(text))
+    said &= set().union(*words.values())
+    return [item for item in items if said and said <= words[item["dish_id"]]]
 
 
 def summary(cart):
@@ -20,6 +37,8 @@ class Turn:
         self.messages = messages
         self.previous = pending
         self.pending = {}
+        # Limits stated earlier but not yet stored on the cart. They outlive failed turns.
+        self.limits = {k: v for k, v in pending.get("limits", {}).items() if k != "lower_spice"}
         self.order_id = str(order_id) if order_id else None
         self.emit = emit
         self.usage = []
@@ -77,6 +96,7 @@ class Turn:
             raise Failure("STALE_APPROVAL", "Please request another preview.")
         order = await self.call("place_order", confirmation_id=prior["token"])
         self.order_id = order["order_id"]
+        self.limits = {}
         self.emit("order_placed", **order)
         self.emit("cart_updated", items=[], total=0)
         return f"Order {self.order_id} placed. " + summary(order)
@@ -111,12 +131,40 @@ class Turn:
                             "total": total, "version": cart["version"]}
             return exc.message + f". Raise the budget to ₹{total} for this order only?"
         self.emit("cart_updated", **changed)
+        self.limits = {}  # now stored on the cart itself
         if not changed["items"]:
             return "Your cart is empty."
+        if changed["blocked_reason"]:
+            return "Cart updated, but what remains is still outside your limits. Remove or swap it before ordering."
         # Stream a verified result while the independent preview check runs.
         self.prefix = (self.intro or ("Cart update ho gaya." if self.hinglish else "Cart updated.")) + " "
         self.emit("text_delta", text=self.prefix)
         return await self.preview()
+
+    async def restrict(self, cart, limits):
+        """Apply limits to the dishes already in the cart, then preview it again."""
+        item = cart["items"][0]
+        try:
+            return await self.mutate(cart, "update_cart_item", {
+                "dish_id": item["dish_id"], "quantity": item["quantity"], **limits,
+            })
+        except Failure as exc:
+            if exc.code not in CONFLICTS:
+                raise
+            return exc.message + ". Your cart is unchanged. Remove or swap that dish before ordering."
+
+    def understand(self, text):
+        try:
+            intent = parse(text)
+        except Failure as exc:
+            known = set(self.limits.get("allergens", [])) | set(exc.details.get("allergens", []))
+            if known:
+                self.limits = {**self.limits, "allergens": sorted(known)}
+            raise
+        stated = intent.limits
+        intent.limits = combine(self.limits, intent)
+        self.limits = dict(intent.limits)
+        return intent, stated
 
     async def run(self, message):
         text = clean(message)
@@ -128,10 +176,11 @@ class Turn:
             self.hinglish = message
             text = normalize_hinglish(text)
         if self.previous.get("stage") in {"OPTIONS", "ALTERNATIVE"}:
-            choice = re.fullmatch(r"(?:the |option )?(first|second|third|1|2|3)(?: one)?", text)
-            if choice:
-                return await self.select(["first", "second", "third", "1", "2", "3"].index(choice[1]) % 3)
-        if re.search(r"\b(?:do not|don't|never|stop)\s+(?:order|buy|add|place|cancel)", text):
+            choice = ordinal(text)
+            if choice is not None:
+                return await self.select(choice)
+        if re.search(r"\b(?:do not|don['’]?t|never|stop)\s+(?:order|buy|add|place|cancel)\b"
+                     rf"(?!\s+(?:any |the )?(?:tree|{ALLERGEN})\b)", text):
             return "I haven’t changed your order."
         if re.fullmatch(r"(?:please )?(?:cancel|track)(?: my| the| last| my last)? order", text):
             if not self.order_id:
@@ -144,6 +193,7 @@ class Turn:
             return f"Order {self.order_id} is {order['status']}."
         if re.fullmatch(r"(?:clear|empty)(?: my| the)? cart", text):
             self.emit("cart_updated", **await self.call("clear_cart"))
+            self.limits = {}
             return "Cart and order limits cleared."
         cart = await self.call("view_cart")
         items = cart["items"]
@@ -151,32 +201,45 @@ class Turn:
             self.emit("cart_updated", **cart)
             return summary(cart) if items else "Your cart is empty."
         if re.fullmatch(r"(?:preview|checkout|check out)(?: my| the)?(?: order| cart)?", text):
+            if items and safety(self.limits):
+                return await self.restrict(cart, safety(self.limits))
             return await self.preview()
-        intent = parse(text)
-        earlier = self.previous.get("limits", {})
-        if earlier:
-            merged = {**earlier, **intent.limits}
-            if not intent.swap:
-                merged.pop("lower_spice", None)
-            merged["allergens"] = sorted(set(earlier.get("allergens", []))
-                                         | set(intent.limits.get("allergens", [])))
-            intent.limits = merged
+        picked = None
+        if self.previous.get("stage") == "ITEM" and len(text.split()) <= 6:
+            reply, position = parse(text), ordinal(text)
+            if not (reply.edit or reply.swap or reply.limits or re.search(r"\b(?:order|add|want)\b", text)):
+                found = items[position:position + 1] if position is not None else mentioned(items, text)
+                if len(found) == 1:
+                    picked, text = found[0], self.previous["text"]
+        intent, stated = self.understand(text)
         if re.match(r"^(yes|confirm|haan)\b", text) and not (intent.edit or intent.swap):
             return "I haven’t placed anything. What would you like to change?"
         old = None
         if intent.edit or intent.swap:
-            if len(items) != 1:
-                return ("Which item should I change?" if items
-                        else "Your cart is empty. Which dish would you like?")
-            old = items[0]
+            if not items:
+                return "Your cart is empty. Which dish would you like?"
+            found = [picked] if picked else mentioned(items, intent.source)
+            if not found and foods(intent.source):
+                if (intent.delta or 0) > 0:  # "two more idlis" when there are none yet
+                    intent.edit, intent.quantity = False, intent.delta
+                else:
+                    return "I can’t find that in your cart. It has " + ", ".join(i["name"] for i in items) + "."
+            elif len(found or items) != 1:
+                self.pending = {"stage": "ITEM", "text": text}
+                return "Which item should I change, " + " or ".join(i["name"] for i in found or items) + "?"
+            else:
+                old = (found or items)[0]
+        if old:
             if intent.edit and not intent.swap:
                 qty = intent.quantity
-                if "remove" in text:
+                if intent.delta:
+                    qty = max(0, old["quantity"] + intent.delta)
+                elif intent.remove:
                     qty = 0
-                if "double it" in text:
+                elif re.search(r"\bdouble\b", text):
                     qty = old["quantity"] * 2
                 if qty is None:
-                    return "What quantity would you like?"
+                    return await self.restrict(cart, intent.limits) if stated else "What quantity would you like?"
                 return await self.mutate(cart, "update_cart_item", {
                     "dish_id": old["dish_id"], "quantity": qty, **intent.limits,
                 })
@@ -206,6 +269,8 @@ class Turn:
         if not intent.named and not intent.limits.get("cuisine") and not intent.swap and not re.search(
             r"\b(spicy|mild|breakfast|lunch|dinner|from|meal|food|vegetarian|jain)\b", text
         ):
+            if stated and items:
+                return await self.restrict(cart, intent.limits)
             self.pending = {"stage": "LIMITS", "limits": intent.limits}
             return "Which dish or cuisine should I look for with those restrictions?"
         chosen, choices, self.intro = await plan(
@@ -221,10 +286,12 @@ class Turn:
                 budget = limits.get("budget_override") or (await self.call("get_profile"))["budget"]
                 caps = [x for x in (limits.get("max_total"), intent.limits.get("max_total")) if x]
                 choices = options(result, old, cart, related=intent.named, quantity=qty,
-                                  budget=budget, cap=min(caps, default=None))[:1]
+                                  budget=budget, cap=min(caps, default=None), nonveg=intent.nonveg)[:1]
             if not choices:
                 self.pending = {"stage": "LIMITS", "limits": intent.limits}
-                return "I couldn’t find an eligible match. Which other dish should I check?"
+                carried = set(self.previous.get("limits", {})) - {"lower_spice"}
+                note = " I’m still applying your earlier limits. Say “clear cart” to reset them." if carried else ""
+                return "I couldn’t find an eligible match." + note + " Which other dish should I check?"
             choices = choices[:3]
             self.pending = {
                 "stage": "ALTERNATIVE" if alternative else "OPTIONS", "limits": intent.limits,

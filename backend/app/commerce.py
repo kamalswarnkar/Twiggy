@@ -130,9 +130,9 @@ class Commerce:
         cart.version = self.version
         return cart
 
-    def _save(self, quantities):
+    def _save(self, quantities, *, allow_blocked=False):
         # Validate the complete proposed cart before touching any item rows.
-        cart = self.snapshot(quantities)
+        cart = self.snapshot(quantities, allow_blocked=allow_blocked)
         self.conn.execute(cart_items.delete().where(cart_items.c.cart_id == self.cart_id))
         if quantities:
             self.conn.execute(cart_items.insert(), [
@@ -179,11 +179,14 @@ class Commerce:
         quantities = self.quantities()
         if dish_id not in quantities:
             raise missing()
+        # Taking food out is always allowed. Otherwise a cart blocked by a profile change
+        # could not be repaired one dish at a time. Preview and placement still check it all.
+        reducing = quantity < quantities[dish_id]
         if quantity:
             quantities[dish_id] = quantity
         else:
             del quantities[dish_id]
-        return self._save(quantities)
+        return self._save(quantities, allow_blocked=reducing)
 
     def swap(self, swap):
         quantities = self.quantities()

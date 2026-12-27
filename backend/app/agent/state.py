@@ -10,7 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from ..errors import Problem, unauthorized
-from ..tables import conversations as chat, users
+from ..tables import conversations as chat, orders, users
+from .intent import safety
+
+APPROVAL_SECONDS = 300
 
 
 def cipher(secret):
@@ -34,6 +37,10 @@ def begin(engine, secret, uid, reply_to):
             raise Problem("TURN_BUSY", "Wait for the current turn to finish")
         if reply_to and reply_to != row.turn_id:
             raise Problem("STALE_TURN", "Review the latest response first")
+        # Read the latest order from its own table. It may have been placed over MCP,
+        # or by a turn whose browser disconnected before the reply was saved.
+        order_id = conn.scalar(select(orders.c.id).where(orders.c.user_id == uid)
+                               .order_by(orders.c.placed_at.desc()).limit(1))
         turn_id = uuid4()
         # Consume the previous approval opportunity before any network calls.
         conn.execute(chat.update().where(chat.c.user_id == uid).values(
@@ -42,17 +49,21 @@ def begin(engine, secret, uid, reply_to):
     pending = {}
     if row.pending:
         try:
-            pending = json.loads(cipher(secret).decrypt(row.pending.encode(), ttl=300))
+            box = cipher(secret)
+            pending = json.loads(box.decrypt(row.pending.encode()))
+            if now.timestamp() - box.extract_timestamp(row.pending.encode()) > APPROVAL_SECONDS:
+                # Approvals expire. A stated allergy or diet does not.
+                pending = {"limits": safety(pending.get("limits", {}))}
         except InvalidToken:
             pass
-    return turn_id, row.messages, pending, row.order_id
+    return turn_id, row.messages, pending, order_id
 
 
-def finish(engine, secret, uid, turn_id, messages, pending, order_id):
+def finish(engine, secret, uid, turn_id, messages, pending):
     sealed = cipher(secret).encrypt(json.dumps(pending).encode()).decode() if pending else None
     with engine.begin() as conn:
         changed = conn.execute(chat.update().where(
             chat.c.user_id == uid, chat.c.turn_id == turn_id,
-        ).values(messages=messages[-20:], pending=sealed, order_id=order_id, busy_until=None))
+        ).values(messages=messages[-20:], pending=sealed, busy_until=None))
         if changed.rowcount != 1:
             raise Problem("STALE_TURN", "The conversation changed. Check your cart.")

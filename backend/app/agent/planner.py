@@ -22,11 +22,13 @@ SYSTEM = (
 HINDI_INTROS = ("Yeh option dekhiye.", "Aapke liye yeh mila.", "Ek option mila hai.")
 
 
-def options(result, old, cart, *, names=(), related=(), quantity=1, budget=None, cap=None):
+def options(result, old, cart, *, names=(), related=(), quantity=1, budget=None, cap=None, nonveg=False):
     choices = []
     for place in result["restaurants"]:
         for item in place["matched_dishes"]:
             if cap is not None and quantity * item["price"] > cap:
+                continue
+            if nonveg and item["veg_type"] != "nonveg":
                 continue
             # MCP search spans restaurant, cuisine and dish. A venue name
             # alone cannot satisfy a dish request, even for a cheaper item.
@@ -85,7 +87,7 @@ async def plan(tools, provider, messages, text, intent, cart, old, usage, hingli
     if intent.browse or intent.limits.get("cuisine"):
         call_id, suggested = await provider.choose(thread, tools.schema(search), usage)
     args = search_args(text, intent, suggested)
-    choices = options(await tools.call(search, **args), old, cart, names=intent.named)
+    choices = options(await tools.call(search, **args), old, cart, names=intent.named, nonveg=intent.nonveg)
     if not choices or intent.browse:
         return None, choices, None
     result = json.dumps({"choices": choices})

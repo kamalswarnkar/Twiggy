@@ -23,9 +23,8 @@ async def check(origin, pause):
                 "Origin": site, "Access-Control-Request-Method": "POST",
                 "Access-Control-Request-Headers": "authorization, content-type",
             })
-            allowed = response.headers.get("access-control-allow-origin")
-            assert allowed == (origin if site == origin else None)
-        print("Public UI, health, auth and CORS checks passed")
+            assert "access-control-allow-origin" not in response.headers
+        print("Public UI, health, auth and same-origin checks passed")
         credentials = {"email": f"check-{secrets.token_hex(10)}@example.org",
                        "password": secrets.token_urlsafe(24)}
         account = {**PROFILE, **credentials, "budget": 3000, "address": "Simulation only"}

@@ -57,6 +57,7 @@ async def produce(app, uid, token, body, emit):
     )
     turn = None
     pending = {}
+    limits = prior.get("limits", {})
     answer = None
     try:
         async with asyncio.timeout(95):
@@ -65,7 +66,6 @@ async def produce(app, uid, token, body, emit):
                 try:
                     answer = await turn.run(body.message)
                     pending = turn.pending
-                    order_id = turn.order_id
                 except Failure as exc:
                     answer = exc.message
                     emit("error", code=exc.code, message=answer)
@@ -86,8 +86,12 @@ async def produce(app, uid, token, body, emit):
                 {"role": "user", "content": body.message},
                 {"role": "assistant", "content": (turn.prefix if turn else "") + answer},
             ])
+        # A failed or cancelled turn loses its approval, never the customer's limits.
+        limits = turn.limits if turn else limits
+        if limits:
+            pending = {"limits": limits, **pending}
         await asyncio.shield(to_thread.run_sync(
-            state.finish, app.engine, app.secret, uid, turn_id, messages, pending, order_id,
+            state.finish, app.engine, app.secret, uid, turn_id, messages, pending,
         ))
     emit("text_delta", text=answer)
     emit("done", turn_id=str(turn_id), stage=pending.get("stage", "BUILDING"),
@@ -97,6 +101,8 @@ async def produce(app, uid, token, body, emit):
 
 @router.post("/api/chat", response_class=StreamingResponse)
 async def chat(body: Message, request: Request, account=Depends(identity)):
+    # Eval tokens are free to mint, so limit inference by client address, not by user.
+    request.app.state.throttle.check(request, 30)
     queue = asyncio.Queue()
 
     def emit(event, **data):

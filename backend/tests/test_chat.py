@@ -6,9 +6,11 @@ import httpx
 import pytest
 
 from app import main
+from app.agent import state
 from app.agent.intent import parse
 from app.agent.provider import Failure, read_call
 from app.db import restaurants
+from app.tables import conversations
 from scripts.check_chat import PROMPT, send, values
 from scripts.check_mcp import eval_token
 
@@ -20,6 +22,7 @@ class Model:
         self.calls = []
         self.fail = False
         self.bad_id = False
+        self.extra_field = False
 
     async def choose(self, messages, tool, usage):
         name = tool["function"]["name"]
@@ -38,7 +41,10 @@ class Model:
             fields = tool["function"]["parameters"]["properties"]
             return "swap-1", {"old_dish_id": fields["old_dish_id"]["enum"][0],
                               "new_dish_id": item["dish_id"]}
-        return "add-1", {"dish_id": "D9999" if self.bad_id else item["dish_id"]}
+        proposal = {"dish_id": "D9999" if self.bad_id else item["dish_id"]}
+        if self.extra_field:
+            proposal["restaurant_id"] = item["restaurant_id"]
+        return "add-1", proposal
 
 
 @pytest.fixture
@@ -125,6 +131,12 @@ async def test_failures_do_not_mutate(chat):
     model.bad_id = True
     invalid = await send(a, "order a dosa")
     assert values(invalid, "error")[0]["code"] == "BAD_TOOL_CALL"
+    model.bad_id = False
+    model.extra_field = True
+    extra = await send(a, PROMPT)
+    assert values(extra, "error")[0]["code"] == "BAD_TOOL_CALL"
+    assert not (await a.get("/api/cart")).json()["items"]
+    model.extra_field = False
     unknown = await send(a, "order dosa without sesame")
     assert values(unknown, "error")[0]["code"] == "UNKNOWN_ALLERGEN"
     assert not values(await send(a, "order prawn curry"), "preview_ready")
@@ -264,3 +276,124 @@ async def test_price_vs_time_and_listed_exclusions():
     assert parse("dosa under Rs. 300 in 20 mins").limits == {"max_total": 300, "max_eta_minutes": 20}
     assert parse("avoid dairy and no soy").limits == {"allergens": ["dairy", "soy"]}
     assert parse("order something mild under 200 rupees").limits["max_total"] == 200
+
+
+def shown(events):
+    return "".join(e["text"] for e in values(events, "text_delta"))
+
+
+@pytest.fixture
+async def diner(chat, url):
+    """A nonveg profile with no saved allergens, so only the chat can protect them."""
+    _, model = chat
+    token = await eval_token(url, diet="nonveg", allergens=[], budget=5000)
+    async with httpx.AsyncClient(base_url=url, trust_env=False, timeout=20,
+                                 headers={"Authorization": "Bearer " + token}) as client:
+        yield client, model
+
+
+async def test_stated_allergy_survives_failures_and_other_turns(diner, database):
+    a, model = diner
+    await send(a, "No peanuts")
+    model.fail = True
+    assert values(await send(a, "Order a dosa"), "error")
+    model.fail = False
+    await send(a, "show my cart")
+    # Approvals expire after five minutes. The allergy must not.
+    with database.begin() as conn:
+        sealed = conn.scalar(conversations.select().with_only_columns(conversations.c.pending)
+                             .where(conversations.c.pending.is_not(None)))
+        box = state.cipher(main.app.state.secret)
+        old = box.encrypt_at_time(box.decrypt(sealed.encode()), 1).decode()
+        conn.execute(conversations.update().where(conversations.c.pending.is_not(None)).values(pending=old))
+    # Every Vada Pav contains peanut, so only a safe alternative may be offered.
+    reply = await send(a, "Order a vada pav")
+    assert reply[-1][1]["stage"] == "ALTERNATIVE"
+    preview = values(await send(a, "yes"), "preview_ready")[0]
+    assert preview["constraints"]["allergens"] == ["peanut"]
+    assert "peanut" not in preview["items"][0]["allergens"]
+
+
+async def test_unclear_allergy_keeps_what_was_understood(diner):
+    a, _ = diner
+    asked = await send(a, "Order a vada pav, no peanuts or sesame")
+    assert values(asked, "error")[0]["code"] == "UNKNOWN_ALLERGEN"
+    reply = await send(a, "Order a vada pav")
+    assert not values(reply, "preview_ready")
+    asked = await send(a, "don't add peanuts")
+    assert "restrictions" in shown(asked)
+
+
+async def test_new_allergy_applies_to_the_current_cart(diner):
+    a, _ = diner
+    await send(a, "Order a vada pav")
+    before = (await a.get("/api/cart")).json()
+    assert "peanut" in before["items"][0]["allergens"]
+    assert "unchanged" in shown(await send(a, "I can't eat peanuts"))
+    assert not values(await send(a, "yes"), "order_placed")
+    # The restriction must also block a plain request to check out.
+    assert not values(await send(a, "preview"), "preview_ready")
+    swapped = values(await send(a, "swap it for a masala dosa"), "preview_ready")[0]
+    assert swapped["constraints"]["allergens"] == ["peanut"]
+    assert "peanut" not in swapped["items"][0]["allergens"]
+
+
+async def test_edit_one_of_several_items(diner):
+    a, _ = diner
+    for dish_id in ("D0001", "D0002"):
+        (await a.post("/api/cart/items", json={"dish_id": dish_id})).raise_for_status()
+    first, second = [i["name"] for i in (await a.get("/api/cart")).json()["items"]]
+
+    async def quantities():
+        return {i["dish_id"]: i["quantity"] for i in (await a.get("/api/cart")).json()["items"]}
+
+    asked = await send(a, "make it two")
+    assert first in shown(asked) and second in shown(asked) and shown(asked).count("?") == 1
+    await send(a, "the first one")
+    assert await quantities() == {"D0001": 2, "D0002": 1}
+    await send(a, f"make the {second.lower()} three")
+    assert await quantities() == {"D0001": 2, "D0002": 3}
+    await send(a, f"remove one {second.lower()}")
+    assert await quantities() == {"D0001": 2, "D0002": 2}
+    assert "can’t find" in shown(await send(a, "remove the gulab jamun"))
+    await send(a, f"remove the {first.lower()}")
+    assert await quantities() == {"D0002": 2}
+
+
+async def test_no_match_mentions_limits_from_earlier_turns(diner):
+    a, _ = diner
+    assert "earlier limits" not in shown(await send(a, "Order a dosa under 20"))
+    assert "earlier limits" in shown(await send(a, "Order idli"))
+    await send(a, "clear cart")
+    assert values(await send(a, "Order idli"), "preview_ready")
+
+
+async def test_unknown_dish_needs_consent(diner):
+    a, _ = diner
+    reply = await send(a, "Order sushi for dinner")
+    assert reply[-1][1]["stage"] == "ALTERNATIVE" and not (await a.get("/api/cart")).json()["items"]
+    jamun = values(await send(a, "Order gulab jamun for dinner"), "preview_ready")[0]
+    assert "Gulab Jamun" in jamun["items"][0]["name"]
+
+
+async def test_nonveg_request_is_not_given_vegetarian_food(diner, url):
+    a, _ = diner
+    # Chennai lists vegetarian, egg and nonveg biryanis. Bengaluru lists none.
+    a.headers["Authorization"] = "Bearer " + await eval_token(
+        url, city="Chennai", diet="nonveg", allergens=[], budget=5000)
+    item = values(await send(a, "Order non veg biryani"), "preview_ready")[0]["items"][0]
+    assert item["veg_type"] == "nonveg" and "Biryani" in item["name"]
+
+
+async def test_chat_finds_orders_placed_elsewhere(diner):
+    a, _ = diner
+    (await a.post("/api/cart/items", json={"dish_id": "D0001"})).raise_for_status()
+    key = (await a.post("/api/orders/preview", json={})).json()["confirmation_id"]
+    order = (await a.post("/api/orders/place", json={"confirmation_id": key})).json()
+    assert values(await send(a, "track my order"), "status_update")[0]["order_id"] == order["order_id"]
+
+
+async def test_chat_rate_limit(diner):
+    a, _ = diner
+    codes = [(await a.post("/api/chat", json={"message": "yes"})).status_code for _ in range(31)]
+    assert codes == [200] * 30 + [429]

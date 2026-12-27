@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Set JWT_SECRET to a random secret of at least 32 characters")
     app.state.secret = settings.jwt_secret.get_secret_value()
     app.state.eval_enabled = settings.eval_endpoint_enabled
-    app.state.throttle = Throttle()
+    app.state.throttle = Throttle(settings.client_ip_header)
     app.state.mcp = make_manager(settings)
     app.state.mcp_url = settings.mcp_base_url
     app.state.provider = OpenRouter(settings)

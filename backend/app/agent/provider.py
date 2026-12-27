@@ -1,4 +1,4 @@
-"""OpenRouter adapter. Only validated function calls may drive the shopping loop."""
+"""OpenRouter and local Ollama. The controller validates proposals before MCP writes."""
 import json
 
 import httpx
@@ -20,7 +20,8 @@ class OpenRouter:
         key = self.settings.llm_api_key or self.settings.openrouter_api_key
         if self.settings.llm_provider == "ollama" and self.settings.llm_model == "llama3.2:3b":
             # Explicit local mode. Never forward a real provider key or fall back to the cloud.
-            url, headers = "http://127.0.0.1:11434/v1/chat/completions", {}
+            host = "host.docker.internal" if self.settings.ollama_on_docker_host else "127.0.0.1"
+            url, headers = f"http://{host}:11434/v1/chat/completions", {}
         elif self.settings.llm_provider == "openrouter" and key:
             url = "https://openrouter.ai/api/v1/chat/completions"
             headers = {"Authorization": "Bearer " + key.get_secret_value()}
@@ -34,6 +35,10 @@ class OpenRouter:
         }
         try:
             async with httpx.AsyncClient(timeout=35, trust_env=False) as client:
+                if self.settings.llm_provider == "ollama" and tool["function"]["name"] in {
+                    "add_to_cart", "replace_cart_item",
+                }:
+                    return await local_selection(client, url, self.settings.llm_model, messages, tool, usage)
                 async with client.stream(
                     "POST", url, headers=headers, json=payload,
                 ) as response:
@@ -45,6 +50,32 @@ class OpenRouter:
             raise Failure("PROVIDER_UNAVAILABLE", "The model is unavailable. Please try again.") from None
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise Failure("BAD_TOOL_CALL", "I could not verify the model's choice. Please rephrase.") from None
+
+
+async def local_selection(client, url, model, messages, tool, usage):
+    # Llama sometimes copies entire menu records into tool arguments. Constrain
+    # its final selection at generation time using the planner's exact schema.
+    # Search retains real tool call IDs. A selection alone has no call ID.
+    schema = tool["function"]["parameters"]
+    response = await client.post(url, json={
+        "model": model, "temperature": 0, "max_tokens": 128, "stream": False,
+        "messages": [*messages, {"role": "user", "content":
+            "Select one eligible dish. Respond with JSON matching this schema: " + json.dumps(schema)}],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "dish_selection", "strict": True, "schema": schema,
+        }},
+    })
+    response.raise_for_status()
+    result = response.json()
+    counts = result.get("usage") or {}
+    usage.append({k: counts.get(k) for k in ("prompt_tokens", "completion_tokens")})
+    choice = result["choices"][0]
+    if choice["finish_reason"] != "stop":
+        raise ValueError("Incomplete selection")
+    decision = json.loads(choice["message"]["content"])
+    if not isinstance(decision, dict):
+        raise ValueError("Invalid selection")
+    return None, decision
 
 
 async def read_call(response, expected, usage):

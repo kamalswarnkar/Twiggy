@@ -36,3 +36,7 @@ dist/
 /TASKS.md
 /WALKTHROUGH.md
 /backend/scripts/walkthrough.py
+
+# Temporary output from the demo recorder
+/demo/raw.webm
+/demo/failed.png

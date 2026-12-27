@@ -331,3 +331,36 @@ async def test_ack_cannot_survive_cart_change(api):
              "HIGH_VALUE_APPROVAL_REQUIRED")
     rejected(await place(api, h, key), "CONFIRMATION_INVALID")
     assert ok(await api.get("orders", headers=h)) == []
+
+
+async def test_blocked_cart_can_be_repaired_one_dish_at_a_time(api):
+    h = await account(api, allergens=[], budget=5000)
+    menu = ok(await api.get("restaurants/R001/menu", headers=h))["dishes"]
+    nutty = [d["dish_id"] for d in menu if "tree_nut" in d["allergens"]][:2]
+    assert len(nutty) == 2
+    for dish_id in ("D0001", *nutty):
+        ok(await add(api, h, dish_id))
+    assert ok(await api.patch("profile", headers=h, json={"allergens": ["tree_nut"]}))["cart"]["blocked_reason"]
+    assert ok(await api.delete("cart/items/" + nutty[0], headers=h))["blocked_reason"] == "ALLERGEN_CONFLICT"
+    rejected(await api.post("orders/preview", headers=h), "ALLERGEN_CONFLICT")
+    rejected(await api.patch("cart/items/" + nutty[1], headers=h, json={"quantity": 2}), "ALLERGEN_CONFLICT")
+    assert ok(await api.delete("cart/items/" + nutty[1], headers=h))["blocked_reason"] is None
+    ok(await api.patch("cart/items/D0001", headers=h, json={"quantity": 5}))
+    ok(await api.patch("profile", headers=h, json={"budget": 500}))
+    assert ok(await api.patch("cart/items/D0001", headers=h, json={"quantity": 4}))["blocked_reason"]
+    assert not ok(await api.patch("cart/items/D0001", headers=h, json={"quantity": 1}))["blocked_reason"]
+
+
+async def test_rate_limit_uses_the_trusted_address_only(api):
+    async def last(count, address):
+        for i in range(count):
+            response = await api.post("auth/login", headers={"x-real-ip": address.format(i)},
+                                      json={"email": "a@example.org", "password": "incorrect"})
+        return response.status_code
+
+    # Untrusted by default, so a changing header cannot dodge the limit.
+    assert await last(31, "10.0.0.{}") == 429
+    main.app.state.throttle.header = "x-real-ip"
+    assert await last(30, "192.0.2.1") == 401
+    assert await last(1, "192.0.2.1") == 429
+    assert await last(1, "192.0.2.2") == 401
